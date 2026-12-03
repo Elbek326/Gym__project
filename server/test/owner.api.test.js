@@ -160,6 +160,18 @@ describe.runIf(hasDb)('owner role: API', () => {
     expect((await again.get('/api/admin/users')).status).toBe(200);
   });
 
+  it('an admin never sees an owner\'s name as the author of a sale; the owner and the admin\'s own name stay', async () => {
+    owner = as(await signIn('boss', PW)); admin = as(await signIn('manager', PW));   /* the restore above signed everyone out */
+    const p = (await owner.post('/api/shop/products', { name: 'Owner water', price: '3000', stock: '10' })).body.product.id;
+    expect((await owner.post(`/api/shop/products/${p}/sales`, { qty: '1' })).status).toBe(201);
+    expect((await admin.post(`/api/shop/products/${p}/sales`, { qty: '1' })).status).toBe(201);
+    const byOf = async (who) => (await who.get('/api/shop')).body.sales.filter((s) => s.product === p).map((s) => s.by).sort();
+    expect(await byOf(owner)).toEqual(['Boss', 'manager']);
+    expect(await byOf(admin)).toEqual(['', 'manager']);
+    const raw = (await query('SELECT by FROM sales WHERE product = $1 ORDER BY by', [p])).rows.map((r) => r.by);
+    expect(raw).toEqual(['Boss', 'manager']);   /* only the answer is masked, never the record */
+  });
+
   it('an unauthenticated caller gets 401, not 403', async () => {
     expect((await request(app).get('/api/admin/backup')).status).toBe(401);
   });
