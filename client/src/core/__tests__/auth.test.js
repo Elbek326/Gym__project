@@ -41,7 +41,7 @@ describe('login / logout', () => {
     const u = await GYM.login('  ADMIN ', ADMIN_PW);
     expect(u.id).toBe('u_admin');
     expect(GYM.me().id).toBe('u_admin');
-    expect(auditActions()).toContain('LOGIN');
+    expect(auditActions()).not.toContain('LOGIN');   /* successful sign-ins are not audited */
   });
   it('wrong password and unknown user give the same message and are audited', async () => {
     await expect(GYM.login('admin', 'nope')).rejects.toThrow('Wrong username or password.');
@@ -58,7 +58,7 @@ describe('login / logout', () => {
     await GYM.login('admin', ADMIN_PW);
     GYM.logout();
     expect(GYM.me()).toBe(null);
-    expect(auditActions()).toContain('LOGOUT');
+    expect(auditActions()).not.toContain('LOGOUT');
   });
   it('a member can sign in; one whose profile is gone cannot; a removed role cannot', async () => {
     GYM.restoreSession('u_admin');

@@ -39,12 +39,11 @@ authRouter.post('/login', async (req, res) => {
   }
   const token = await createSession(u.id);
   res.cookie(COOKIE, token, cookieOptions(config.env === 'production'));
-  await audit('LOGIN', u.username, u.id);
+  /* successful sign-ins and sign-outs are not written to the audit log (only failed attempts are) */
   res.json({ user: publicUser(u) });
 });
 
 authRouter.post('/logout', async (req, res) => {
-  if (req.user) await audit('LOGOUT', req.user.username, req.user.id);
   await destroySession(req.sessionToken);
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true });

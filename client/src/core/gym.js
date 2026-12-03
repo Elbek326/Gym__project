@@ -271,13 +271,13 @@ var GYM = (function () {
       throw new AppError(block);
     }
     sessionUserId = u.id;
-    if (!Store.readOnly) { try { audit('LOGIN', u.username); } catch (e) { /* ignore */ } }
+    /* a successful sign-in is not audited (only failed attempts are) */
     return u;
   }
   function restoreSession(id) { if (id && S.users[id] && roleOk(S.users[id]) && !loginBlock(S.users[id])) { sessionUserId = id; return S.users[id]; } return null; }
   /* the server acts for one signed-in user per request: set before the call, cleared after (no audit row) */
   function setSessionUser(id) { sessionUserId = id || null; }
-  function logout() { var u = me(); if (u && !Store.readOnly) { try { audit('LOGOUT', u.username); } catch (e) { /* ignore */ } } sessionUserId = null; }
+  function logout() { sessionUserId = null; }   /* not audited */
 
   async function changeOwnPassword(current, next, confirm) {
     var u = requireUser();
