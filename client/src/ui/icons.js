@@ -1,3 +1,4 @@
+import logoUrl from '../assets/logo.png';
 export const ICONS = {
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.3c2.2.6 3.5 2.4 3.5 5.7"/>',
@@ -38,10 +39,6 @@ export function ic(n) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
 }
 export function plateLogo(size) {
-  return '<svg viewBox="0 0 48 40" width="' + (size || 40) + '" height="' + (size ? size * 40 / 48 : 33) + '" aria-hidden="true">' +
-    '<rect x="0" y="18" width="48" height="4" rx="1" fill="#B7B7B7"/>' +
-    '<rect x="6" y="1" width="8" height="38" rx="2" fill="#D2B68A"/><rect x="15" y="5" width="7" height="30" rx="2" fill="#EEE5D3"/>' +
-    '<rect x="23" y="9" width="6" height="22" rx="2" fill="#B7B7B7"/><rect x="30" y="13" width="5" height="14" rx="2" fill="#000000"/>' +
-    '<rect x="36" y="16" width="3" height="8" rx="1" fill="#D2B68A"/></svg>';
+  var n = size || 40;
+  return '<img src="' + logoUrl + '" width="' + n + '" height="' + n + '" alt="" aria-hidden="true" decoding="async">';
 }
-
