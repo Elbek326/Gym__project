@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
-import { run, _resetForTests } from '../src/core.js';
+import { run, reload, _resetForTests } from '../src/core.js';
 import { query, closePool } from '../src/db.js';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -95,6 +95,9 @@ describe.runIf(hasDb)('dashboard, reports and admin API', () => {
   });
 
   it('backup download, then restore brings data back and signs everyone out', async () => {
+    expect((await admin.get('/api/admin/backup')).status).toBe(403);   /* an admin may not (see owner.api.test.js) */
+    await query("UPDATE users SET role = 'owner' WHERE id = 'u_admin'");
+    await run(null, () => reload());
     const b = await admin.get('/api/admin/backup');
     expect(b.headers['content-disposition']).toMatch(/^attachment; filename="gym_.+\.json"$/);
     const text = b.text;

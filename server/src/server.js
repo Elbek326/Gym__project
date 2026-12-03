@@ -2,7 +2,7 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { closePool } from './db.js';
 import { runMigrations } from './migrate.js';
-import { applyEnvAdmin, ensureFirstAdmin } from './seed.js';
+import { applyEnvAdmin, ensureFirstAdmin, ensureOwner } from './seed.js';
 
 /* on every start: bring the database schema up to date, and on a brand-new database create the first admin */
 async function start() {
@@ -16,6 +16,8 @@ async function start() {
     console.log('Sign in and change it at once under "My Password". It is not shown again.');
     console.log('================================================================');
   }
+  const owner = await ensureOwner();
+  if (owner) console.log(`Owner role given to "${owner}".`);
   const server = createApp().listen(config.port, () => {
     console.log(`Bek Sport Gym: http://localhost:${config.port} (${config.env})`);
   });

@@ -2,10 +2,10 @@ import { query } from '../db.js';
 import { HttpError } from '../http.js';
 import { COOKIE, findSession, readCookie } from './sessions.js';
 
-/* the same rules as the core's roleOk() and loginBlock(): only admin and member exist,
+/* the same rules as the core's roleOk() and loginBlock(): only owner, admin and member exist,
    and a member account must still be linked to an existing member */
 export async function signInBlock(u) {
-  if (u.role === 'admin') return null;
+  if (u.role === 'admin' || u.role === 'owner') return null;
   if (u.role === 'member') {
     const r = await query('SELECT 1 FROM clients WHERE id = $1', [u.client]);
     return r.rowCount ? null : 'This account is no longer linked to a member. Ask an admin.';
@@ -36,12 +36,19 @@ export function requireUser(req, res, next) {
 
 export function requireAdmin(req, res, next) {
   if (!req.user) return next(new HttpError(401, 'Please sign in first.'));
-  if (req.user.role !== 'admin') return next(new HttpError(403, 'Only an admin can do this.'));
+  if (req.user.role !== 'admin' && req.user.role !== 'owner') return next(new HttpError(403, 'Only an admin can do this.'));
   next();
 }
 
-/* staff = admin today; kept separate so a future staff role only changes this line */
+/* staff = admin or owner; kept separate so a future staff role only changes this line */
 export const requireStaff = requireAdmin;
+
+/* the gym owner only: backup and restore (the backup lists every account, including owners) */
+export function requireOwner(req, res, next) {
+  if (!req.user) return next(new HttpError(401, 'Please sign in first.'));
+  if (req.user.role !== 'owner') return next(new HttpError(403, 'Only an owner can do this.'));
+  next();
+}
 
 /* CSRF guard: a request that changes data must be JSON. A plain HTML form on another site cannot send
    application/json without a CORS preflight, which this API never allows. Together with SameSite=Lax this

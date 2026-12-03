@@ -10,9 +10,10 @@ var GYM = (function () {
   var STOCK_CAT = 'shop stock';           /* expense category used when stock bought for the shop is recorded as an expense */
   var INCOME_CATS = ['personal training', 'day pass', 'locker rental', 'other'];
   var PAY_CATS = ['membership', 'personal training', 'shop', 'other'];
-  var STAFF_ROLES = ['admin'];            /* the only staff role */
+  var OWNER_ROLE = 'owner';               /* the gym owner: everything an admin can do, plus the full audit log and backups; invisible to admins */
+  var STAFF_ROLES = ['admin', OWNER_ROLE];   /* both count as staff */
   var MEMBER_ROLE = 'member';             /* login of a gym member: sees only their own profile and the rankings */
-  var ROLES = STAFF_ROLES.slice();        /* roles an admin can hand out on the User Roles page ('member' is created from a member's profile, never here) */
+  var ROLES = STAFF_ROLES.slice();        /* every role the User Roles page knows ('member' is created from a member's profile, never here). Who may hand out which: see rolesFor() */
   var SHARDED = { visits: 1, txns: 1, sales: 1, audit: 1 };
   var TABLES = ['users', 'clients', 'subs', 'measurements', 'products', 'expenses', 'visits', 'txns', 'sales', 'audit'];
   var PBKDF2_ITER = 150000;
@@ -184,8 +185,11 @@ var GYM = (function () {
   var sessionUserId = null;
   var failedLogins = 0, lockedUntil = 0;
   /* a user only counts as signed in while their role still exists (old owner/trainer/vip_client accounts do not) */
-  function roleOk(u) { return !!u && (u.role === 'admin' || u.role === MEMBER_ROLE); }
+  function roleOk(u) { return !!u && (STAFF_ROLES.indexOf(u.role) >= 0 || u.role === MEMBER_ROLE); }
   function isStaff(u) { return !!u && STAFF_ROLES.indexOf(u.role) >= 0; }
+  function isOwner(u) { return !!u && u.role === OWNER_ROLE; }
+  /* the roles this user may give on the User Roles page: an admin never sees 'owner' */
+  function rolesFor(u) { return isOwner(u) ? ROLES.slice() : isStaff(u) ? ROLES.filter(function (r) { return r !== OWNER_ROLE; }) : []; }
   function me() { var u = sessionUserId ? S.users[sessionUserId] || null : null; return roleOk(u) ? u : null; }
   function requireUser() { var u = me(); if (!u) throw new AppError('Please sign in first.'); return u; }
   function requireStaff() {
@@ -195,12 +199,17 @@ var GYM = (function () {
   }
   function requireAdmin() {
     var u = requireUser();
-    if (u.role !== 'admin') throw new AppError('Only an admin can do this.');
+    if (!isStaff(u)) throw new AppError('Only an admin can do this.');
+    return u;
+  }
+  function requireOwner() {
+    var u = requireUser();
+    if (!isOwner(u)) throw new AppError('Only an owner can do this.');
     return u;
   }
   /* why this user may not sign in, or null. Accounts with a removed role are kept in the list so an admin can fix them. */
   function loginBlock(u) {
-    if (u.role === 'admin') return null;
+    if (isStaff(u)) return null;
     if (u.role === MEMBER_ROLE) return S.clients[u.client] ? null : 'This account is no longer linked to a member. Ask an admin.';
     return 'This role no longer exists. Ask an admin.';
   }
@@ -290,8 +299,17 @@ var GYM = (function () {
 
   /* ---------- user management: admin only, checked in every function ---------- */
   /* member login accounts live on the member's profile, so they are not listed here; accounts with a removed role are */
-  function listUsers() { requireAdmin(); return values('users').filter(function (u) { return u.role !== MEMBER_ROLE; }).sort(function (a, b) { return a.username.localeCompare(b.username); }); }
-  function adminCount() { return values('users').filter(function (u) { return u.role === 'admin'; }).length; }
+  function listUsers() { var actor = requireAdmin(); return values('users').filter(function (u) { return u.role !== MEMBER_ROLE && canSee(actor, u); }).sort(function (a, b) { return a.username.localeCompare(b.username); }); }
+  /* owners are invisible to everyone but owners: for an admin an owner account behaves exactly like a missing one */
+  function canSee(actor, u) { return u.role !== OWNER_ROLE || isOwner(actor); }
+  function staffCount() { return values('users').filter(function (u) { return isStaff(u); }).length; }
+  function ownerCount() { return values('users').filter(isOwner).length; }
+  /* the account an admin/owner may manage from the User Roles page, or 'User not found.' */
+  function managed(actor, id) {
+    var u = S.users[id];
+    if (!u || u.role === MEMBER_ROLE || !canSee(actor, u)) throw new AppError('User not found.');
+    return u;
+  }
   /* one rule for every username (staff and member logins): format, and unique across ALL users, ignoring case */
   function checkUsername(raw, exceptId) {
     var name = String(raw || '').trim();
@@ -300,31 +318,32 @@ var GYM = (function () {
     return name;
   }
   async function addUser(f) {
-    requireAdmin();
+    var actor = requireAdmin();
     var name = checkUsername(f.username);
     if (String(f.password || '').length < 4) throw new AppError('Password must be at least 4 characters.');
-    if (ROLES.indexOf(f.role) < 0) throw new AppError('Choose a valid role.');
+    if (rolesFor(actor).indexOf(f.role) < 0) throw new AppError('Choose a valid role.');
     var rec = { id: 'u' + uid(), username: name, password: await hashPassword(f.password), role: f.role, created_at: now().iso };
     requireAdmin(); put('users', rec); audit('USER_ADDED', name + ' (' + f.role + ')');
     return rec;
   }
   function setRole(id, role) {
-    requireAdmin();
-    var u = S.users[id]; if (!u || u.role === MEMBER_ROLE) throw new AppError('User not found.');
-    if (ROLES.indexOf(role) < 0) throw new AppError('Choose a valid role.');
-    if (u.role === 'admin' && role !== 'admin' && adminCount() <= 1) throw new AppError('The last admin cannot be demoted.');
+    var actor = requireAdmin();
+    var u = managed(actor, id);
+    if (rolesFor(actor).indexOf(role) < 0) throw new AppError('Choose a valid role.');
+    if (isOwner(u) && role !== OWNER_ROLE && ownerCount() <= 1) throw new AppError('The last owner cannot be demoted.');
+    if (isStaff(u) && !isStaff({ role: role }) && staffCount() <= 1) throw new AppError('The last admin cannot be demoted.');
     var old = u.role; u.role = role; put('users', u); audit('ROLE_CHANGED', u.username + ': ' + old + ' to ' + role);
   }
   function deleteUser(id) {
     var actor = requireAdmin();
-    var u = S.users[id]; if (!u || u.role === MEMBER_ROLE) throw new AppError('User not found.');
+    var u = managed(actor, id);
     if (u.id === actor.id) throw new AppError('You cannot delete your own account.');
-    if (u.role === 'admin' && adminCount() <= 1) throw new AppError('The last admin cannot be deleted.');
+    if (isOwner(u) && ownerCount() <= 1) throw new AppError('The last owner cannot be deleted.');
+    if (isStaff(u) && staffCount() <= 1) throw new AppError('The last admin cannot be deleted.');
     del('users', id); audit('USER_DELETED', u.username);
   }
   async function resetPassword(id, pw) {
-    requireAdmin();
-    var u = S.users[id]; if (!u || u.role === MEMBER_ROLE) throw new AppError('User not found.');
+    var u = managed(requireAdmin(), id);
     if (String(pw || '').length < 4) throw new AppError('Password must be at least 4 characters.');
     u.password = await hashPassword(pw); requireAdmin(); put('users', u); audit('PASSWORD_RESET', u.username);
   }
@@ -873,7 +892,23 @@ var GYM = (function () {
       login: acct ? { username: acct.username, created_at: acct.created_at } : null
     };
   }
-  function listAudit() { requireStaff(); return values('audit'); }
+  /* what an admin must not see in the log because it would reveal an owner: the owner's own rows, the sign-in
+     failures and account changes that name an owner, and the start-up promotion. An owner sees everything. */
+  var NAMED_FIRST = { PASSWORD_RESET: 1, PASSWORD_CHANGED: 1, USER_DELETED: 1, USER_ADDED: 1, ROLE_CHANGED: 1 };
+  function auditHidden(r, owners) {
+    if (r.action === 'OWNER_PROMOTED' || owners[String(r.by || '').toLowerCase()]) return true;
+    var d = String(r.detail || '');
+    if (r.action === 'LOGIN_FAILED') return !!owners[d.replace(/^Username:\s*/i, '').trim().toLowerCase()];
+    if (!NAMED_FIRST[r.action]) return false;
+    if (owners[d.split(/[\s:]/)[0].toLowerCase()]) return true;
+    return (r.action === 'USER_ADDED' && /\(owner\)$/.test(d)) || (r.action === 'ROLE_CHANGED' && /\bto owner$|: owner to /.test(d));
+  }
+  function listAudit() {
+    var actor = requireStaff(); var rows = values('audit');
+    if (isOwner(actor)) return rows;
+    var owners = {}; values('users').forEach(function (u) { if (isOwner(u)) owners[u.username.toLowerCase()] = 1; });
+    return rows.filter(function (r) { return !auditHidden(r, owners); });
+  }
   function monthlyReport(ym) {
     requireStaff();
     var fm = financeMonth(ym); var I = idx();
@@ -975,12 +1010,12 @@ var GYM = (function () {
 
   /* ---------- backup and restore (the whole database as one JSON file) ---------- */
   function exportBackup() {
-    requireAdmin(); var n = now();
+    requireOwner(); var n = now();
     audit('BACKUP', 'Backup downloaded');
     return { name: 'gym_' + n.date + '_' + n.time.replace(':', '-') + '.json', text: JSON.stringify({ app: 'gym-manager-pro', version: 1, created_at: n.iso, tables: S }) };
   }
   function restoreBackup(text) {
-    requireAdmin(); needWrite();
+    var actor = requireOwner(); needWrite();
     var obj;
     try { obj = JSON.parse(text); } catch (e) { throw new AppError('This file is not a valid backup.'); }
     if (!obj || obj.app !== 'gym-manager-pro' || !obj.tables) throw new AppError('This file is not a Bek Sport Gym backup.');
@@ -994,7 +1029,15 @@ var GYM = (function () {
         ns[t][r.id] = r;
       });
     });
-    if (!Object.keys(ns.users).some(function (k) { return ns.users[k].role === 'admin'; })) throw new AppError('The backup has no admin account.');
+    var nsUsers = Object.keys(ns.users).map(function (k) { return ns.users[k]; });
+    if (!nsUsers.some(isStaff)) throw new AppError('The backup has no admin account.');
+    /* a backup from before owners existed has none: the restoring owner's own account in it becomes the owner,
+       so the restored system is never left without one (and nobody else gains the role) */
+    if (!nsUsers.some(isOwner)) {
+      var self = nsUsers.find(function (u) { return u.username.toLowerCase() === actor.username.toLowerCase() && isStaff(u); });
+      if (!self) throw new AppError('The backup has no owner account.');
+      self.role = OWNER_ROLE;
+    }
     var old = S; S = ns; touch();
     Store.replaceAll(old, S);
     var stillThere = !!S.users[sessionUserId];
@@ -1009,7 +1052,7 @@ var GYM = (function () {
     applyRemote: applyRemote, shardItems: shardItems, allDocPaths: allDocPaths, SHARD_OF: function (t) { return !!SHARDED[t]; },
     now: now, setClock: setClock, addDays: addDays, diffDays: diffDays, dowOf: dowOf, isDate: isDate,
     fmtDate: fmtDate, fmtDT: fmtDT, fmtMoney: fmtMoney, monthLabel: monthLabel, monthsBetween: monthsBetween, uid: uid,
-    me: me, isStaff: isStaff, login: login, logout: logout, restoreSession: restoreSession, setSessionUser: setSessionUser,requireUser: requireUser, requireStaff: requireStaff,
+    me: me, isStaff: isStaff, isOwner: isOwner, rolesFor: rolesFor, OWNER_ROLE: OWNER_ROLE, login: login, logout: logout, restoreSession: restoreSession, setSessionUser: setSessionUser,requireUser: requireUser, requireStaff: requireStaff,
     profileData: profileData, memberLogin: memberLogin, resetMemberPassword: resetMemberPassword, listAudit: listAudit,
     ensureDefaultAdmin: ensureDefaultAdmin, migratePasswords: migratePasswords, hashPassword: hashPassword, verifyPassword: verifyPassword,
     changeOwnPassword: changeOwnPassword, listUsers: listUsers, addUser: addUser, setRole: setRole, deleteUser: deleteUser, resetPassword: resetPassword,

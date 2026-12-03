@@ -23,7 +23,7 @@ describe('signed out', () => {
     expect(() => GYM.profileData(ali.id)).toThrow('Please sign in first.');
   });
   it('a user whose role no longer exists does not count as signed in', () => {
-    GYM.S().users.u_old = { id: 'u_old', username: 'old', password: 'x', role: 'owner' };
+    GYM.S().users.u_old = { id: 'u_old', username: 'old', password: 'x', role: 'trainer' };
     expect(GYM.restoreSession('u_old')).toBe(null);
     expect(GYM.restoreSession('missing')).toBe(null);
   });
@@ -74,8 +74,8 @@ describe('a member user cannot use staff functions', () => {
   });
   it('admin-only functions say so', async () => {
     expect(() => GYM.listUsers()).toThrow('Only an admin can do this.');
-    expect(() => GYM.exportBackup()).toThrow('Only an admin can do this.');
-    expect(() => GYM.restoreBackup('{}')).toThrow('Only an admin can do this.');
+    expect(() => GYM.exportBackup()).toThrow('Only an owner can do this.');
+    expect(() => GYM.restoreBackup('{}')).toThrow('Only an owner can do this.');
     expect(() => GYM.loadSample()).toThrow('Only an admin can do this.');
     expect(() => GYM.removeSample()).toThrow('Only an admin can do this.');
     expect(() => GYM.deleteUser('u_admin')).toThrow('Only an admin can do this.');
@@ -157,6 +157,7 @@ describe('read-only store', () => {
     expect(() => GYM.addIncome({ amount: 1 })).toThrow(msg);
     expect(() => GYM.deleteClient(vali.id)).toThrow(msg);
     expect(() => GYM.loadSample()).toThrow(msg);
+    GYM.S().users.u_admin.role = 'owner';   /* restore is owner-only: the read-only check must still come first for an owner */
     expect(() => GYM.restoreBackup('{}')).toThrow(msg);
     await expect(GYM.createClient({ name: 'Z' })).rejects.toThrow(msg);
     expect(GYM.S().clients[vali.id]).toBeTruthy();

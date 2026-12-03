@@ -23,7 +23,7 @@ export const MEMBER_PW = 'member123';
 export function fresh(o) {
   o = o || {};
   const users = {
-    u_admin: { id: 'u_admin', username: 'admin', password: adminHash, role: 'admin', created_at: '2026-01-01T00:00:00' }
+    u_admin: { id: 'u_admin', username: 'admin', password: adminHash, role: o.role || 'admin', created_at: '2026-01-01T00:00:00' }
   };
   GYM.loadState({ users });
   GYM.Store.readOnly = false;

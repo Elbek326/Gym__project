@@ -12,6 +12,8 @@ describe.runIf(hasDb)('core adapter', () => {
     await query('TRUNCATE users, clients, subs, measurements, products, expenses, visits, txns, sales, audit, sessions CASCADE');
     _resetForTests();
     await run(null, (G) => G.ensureDefaultAdmin());
+    await query("UPDATE users SET role = 'owner' WHERE id = $1", [ADMIN]);   /* backup and restore are owner-only */
+    await run(null, () => reload());
     const today = (await run(null, (G) => G.now())).date;
     const c = await run(ADMIN, (G) => G.createClient({
       name: 'Ali Valiyev', phone: '+998 90 111 22 33',

@@ -30,7 +30,7 @@ function pageAllowed(pg, me) {
   var a = pg.acc || 'staff';
   if (a === 'any') return true;
   if (a === 'member') return me.role === 'member';
-  if (a === 'admin') return me.role === 'admin';
+  if (a === 'admin') return G.isStaff(me);   /* admin or owner */
   return G.isStaff(me);
 }
 function homePage(me) { return G.isStaff(me) ? 'dashboard' : 'profile'; }

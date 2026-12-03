@@ -214,7 +214,7 @@ import I18N from './i18n.js';
     "Admins only": "Faqat adminlar uchun", "Only an admin can add users, change roles or reset passwords.": "Foydalanuvchi qo'shish, rolni o'zgartirish va parolni tiklashni faqat admin qila oladi.",
     "Add user": "Foydalanuvchi qo'shish", "User added": "Foydalanuvchi qo'shildi", "User deleted": "Foydalanuvchi o'chirildi", "Delete user": "Foydalanuvchini o'chirish",
     "Role": "Rol", "Created": "Yaratilgan", "Reset password": "Parolni tiklash", "Set password": "Parolni o'rnatish", "Password reset": "Parol tiklandi", "Role changed": "Rol o'zgartirildi",
-    "At least 4 characters": "Kamida 4 ta belgi", "admin": "admin", "Admin": "Admin", "member": "a'zo", "Removed role": "Olib tashlangan rol",
+    "At least 4 characters": "Kamida 4 ta belgi", "admin": "admin", "Admin": "Admin", "owner": "ega", "Owner": "Ega", "member": "a'zo", "Removed role": "Olib tashlangan rol",
 
     /* member accounts and the member's own view */
     "My Profile": "Mening profilim", "Member login": "A'zoning logini", "Login": "Login", "No login": "Login yo'q",
@@ -245,7 +245,7 @@ import I18N from './i18n.js';
     "Sample data can only be loaded into an empty gym.": "Namunaviy ma'lumotlarni faqat bo'sh zalga yuklash mumkin.",
     "Secure password hashing is not available in this browser.": "Bu brauzerda xavfsiz parol shifrlash mavjud emas.",
     "Sessions can only be added to a session-based plan.": "Mashg'ulotlarni faqat mashg'ulot bo'yicha tarifga qo'shish mumkin.", "Start date is not valid.": "Boshlanish sanasi noto'g'ri.",
-    "That username is taken.": "Bu foydalanuvchi nomi band.", "The backup has no admin account.": "Zaxirada admin hisobi yo'q.", "The last admin cannot be deleted.": "Oxirgi adminni o'chirib bo'lmaydi.",
+    "That username is taken.": "Bu foydalanuvchi nomi band.", "The backup has no admin account.": "Zaxirada admin hisobi yo'q.", "The last admin cannot be deleted.": "Oxirgi adminni o'chirib bo'lmaydi.", "The last owner cannot be deleted.": "Oxirgi egani o'chirib bo'lmaydi.", "The last owner cannot be demoted.": "Oxirgi eganing rolini pasaytirib bo'lmaydi.", "Only an owner can do this.": "Buni faqat ega qila oladi.", "The backup has no owner account.": "Zaxirada ega hisobi yo'q.",
     "The last admin cannot be demoted.": "Oxirgi adminning rolini pasaytirib bo'lmaydi.", "The photo is not a valid image.": "Rasm yaroqli tasvir emas.", "The photo is too large.": "Rasm juda katta.",
     "This file is not a Bek Sport Gym backup.": "Bu fayl Bek Sport Gym zaxira nusxasi emas.", "This file is not a valid backup.": "Bu fayl yaroqli zaxira nusxa emas.",
     "This member has no active subscription.": "Bu a'zoning faol abonementi yo'q.", "This membership is already frozen.": "Bu a'zolik allaqachon muzlatilgan.",

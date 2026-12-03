@@ -70,7 +70,7 @@ describe('login / logout', () => {
     GYM.logout();
     delete GYM.S().clients[c.id];
     await expect(GYM.login('ali', MEMBER_PW)).rejects.toThrow('This account is no longer linked to a member. Ask an admin.');
-    GYM.S().users.u_owner = Object.assign({}, GYM.S().users.u_admin, { id: 'u_owner', username: 'owner', role: 'owner' });
+    GYM.S().users.u_owner = Object.assign({}, GYM.S().users.u_admin, { id: 'u_owner', username: 'owner', role: 'trainer' });
     await expect(GYM.login('owner', ADMIN_PW)).rejects.toThrow('This role no longer exists. Ask an admin.');
     expect(GYM.me()).toBe(null);
   });

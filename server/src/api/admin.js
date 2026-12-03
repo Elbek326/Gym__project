@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { call } from './call.js';
-import { requireAdmin } from '../auth/middleware.js';
+import { requireAdmin, requireOwner } from '../auth/middleware.js';
 import { COOKIE } from '../auth/sessions.js';
 
-/* admin only: staff accounts, whole-database backup and restore, sample data */
+/* admin and owner: staff accounts, sample data. Backup and restore: owner only. */
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
 
@@ -32,7 +32,7 @@ adminRouter.delete('/users/:id', async (req, res) => {
 
 /* the whole database as one JSON file, same format as the artifact's backup (old backups restore here).
    It contains password hashes so accounts survive a restore: keep backup files private. */
-adminRouter.get('/backup', async (req, res) => {
+adminRouter.get('/backup', requireOwner, async (req, res) => {
   const b = await call(req, (G) => G.exportBackup());
   res.setHeader('Content-Disposition', `attachment; filename="${b.name}"`);
   res.type('application/json').send(b.text);
@@ -40,7 +40,7 @@ adminRouter.get('/backup', async (req, res) => {
 
 /* replaces EVERYTHING with the backup's contents. Every session ends (sessions belong to the old users),
    so everybody, including the caller, signs in again. Body: { text: "<backup file contents>" } */
-adminRouter.post('/backup/restore', async (req, res) => {
+adminRouter.post('/backup/restore', requireOwner, async (req, res) => {
   await call(req, (G) => G.restoreBackup(String((req.body || {}).text || '')));
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true, signedOut: true });

@@ -44,7 +44,7 @@ export function sel(label, name, opts, val, attrs) {
 }
 export function cap1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 /* role names for the screen; anything that is not admin or member is a role that was removed */
-export function roleLabel(r) { return r === 'admin' ? 'Admin' : r === 'member' ? 'Member' : 'Removed role'; }
+export function roleLabel(r) { return r === 'admin' ? 'Admin' : r === 'owner' ? 'Owner' : r === 'member' ? 'Member' : 'Removed role'; }
 export function pager(pg, act) {
   if (!pg.total) return '';
   return '<div class="pager"><span class="muted small grow">Showing ' + pg.from + '–' + pg.to + ' of ' + pg.total + '</span>' +
@@ -62,7 +62,7 @@ export function tile(label, val, dot, sub, unit) {
 
 /* total = how many members there are, hasSample = the sample data is loaded (both come with the page's data) */
 export function sampleBanner(n, hasSample) {
-  var admin = session.user.role === 'admin';
+  var admin = G.isStaff(session.user);
   if (n === 0) {
     return '<section class="card"><div class="empty"><b>Your gym is empty</b>Add your first member, or load sample data to see how everything looks.<div class="row-actions" style="justify-content:center;margin-top:14px"><button class="btn btn-primary" data-act="addMember">' + ic('plus') + 'Add first member</button>' +
       (admin ? '<button class="btn" data-act="loadSample">Load sample data</button>' : '') + '</div></div></section>';

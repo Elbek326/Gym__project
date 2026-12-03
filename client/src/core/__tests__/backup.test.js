@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { GYM, prepareHashes, fresh, mkMember, timePlan, sessionsPlan, signOut, TODAY } from './_helpers.js';
 
 beforeAll(prepareHashes);
-beforeEach(() => fresh());
+beforeEach(() => fresh({ role: 'owner' }));   /* backup and restore are owner-only */
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -25,9 +25,12 @@ describe('exportBackup', () => {
     const obj = JSON.parse(b.text);
     expect(obj).toMatchObject({ app: 'gym-manager-pro', version: 1, created_at: '2026-03-10T12:00:00' });
     expect(Object.keys(obj.tables).sort()).toEqual([...GYM.TABLES].sort());
-    expect(obj.tables.users.u_admin.role).toBe('admin');
+    expect(obj.tables.users.u_admin.role).toBe('owner');
   });
-  it('is admin-only', () => {
+  it('is owner-only: signed out, an admin and a member are refused', () => {
+    GYM.S().users.u_admin.role = 'admin';
+    expect(() => GYM.exportBackup()).toThrow('Only an owner can do this.');
+    expect(() => GYM.restoreBackup('{}')).toThrow('Only an owner can do this.');
     signOut();
     expect(() => GYM.exportBackup()).toThrow('Please sign in first.');
   });
@@ -53,7 +56,7 @@ describe('restoreBackup', () => {
     expect(GYM.financeMonth('2026-03').totals.revenue).toBe(40 + 200000 + 10000 + 1000);
   });
   it('keeps the session when the signed-in admin is in the backup, logs out otherwise', () => {
-    const mk = (id) => JSON.stringify({ app: 'gym-manager-pro', version: 1, tables: { users: { [id]: { id, username: 'x', password: 'p', role: 'admin' } } } });
+    const mk = (id) => JSON.stringify({ app: 'gym-manager-pro', version: 1, tables: { users: { [id]: { id, username: 'admin', password: 'p', role: 'owner' } } } });
     expect(GYM.restoreBackup(mk('u_admin'))).toEqual({ loggedOut: false });
     expect(GYM.me().id).toBe('u_admin');
     expect(GYM.restoreBackup(mk('other_admin'))).toEqual({ loggedOut: true });
@@ -70,7 +73,7 @@ describe('restoreBackup', () => {
   it('rejects damaged record ids and leaves the data untouched', async () => {
     await populate();
     const before = clone(GYM.S());
-    const admin = { id: 'u_admin', role: 'admin', username: 'admin', password: 'x' };
+    const admin = { id: 'u_admin', role: 'owner', username: 'admin', password: 'x' };
     const bad = (tables) => JSON.stringify({ app: 'gym-manager-pro', tables: Object.assign({ users: { u_admin: admin } }, tables) });
     expect(() => GYM.restoreBackup(bad({ clients: { a: { name: 'no id' } } }))).toThrow('The backup contains a damaged record in clients.');
     expect(() => GYM.restoreBackup(bad({ clients: { a: { id: 'a b' } } }))).toThrow('The backup contains a damaged record in clients.');

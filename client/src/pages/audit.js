@@ -11,9 +11,9 @@ const AUDIT_PER = 50;
 /* ---------- audit log ---------- */
 export function loadAudit() { return api.get('/api/audit' + qs({ q: ui.audit.q.trim(), page: ui.audit.page })); }
 export function pAudit() {
-  var admin = session.user.role === 'admin';
+  var owner = G.isOwner(session.user);   /* backup and restore list every account, owners included: owner only */
   return '<div class="toolbar"><div class="search">' + ic('search') + '<label class="sr" for="audit-q">Search the log</label><input id="audit-q" type="search" placeholder="Search actions, people, details" value="' + esc(ui.audit.q) + '" data-input="auditSearch" autocomplete="off"></div>' +
-    (admin ? '<button class="btn" data-act="restore">' + ic('upload') + 'Restore backup</button><button class="btn btn-primary" data-act="backup">' + ic('download') + 'Backup now</button><input class="sr" id="restore-file" type="file" accept=".json,application/json" data-change="restoreFile">' : '') + '</div>' +
+    (owner ? '<button class="btn" data-act="restore">' + ic('upload') + 'Restore backup</button><button class="btn btn-primary" data-act="backup">' + ic('download') + 'Backup now</button><input class="sr" id="restore-file" type="file" accept=".json,application/json" data-change="restoreFile">' : '') + '</div>' +
     '<section class="card"><div id="audit-list"></div></section>';
 }
 export function renderAuditList(pg) {

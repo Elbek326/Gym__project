@@ -4,7 +4,7 @@ import { HttpError } from '../http.js';
 /* the core's user-facing rule messages, mapped to the HTTP status that fits them; anything else is 400 */
 const STATUS = [
   [/^Please sign in first\.$/, 401],
-  [/^Only (staff|an admin) can do this\.$|^You can only open your own profile\.$/, 403],
+  [/^Only (staff|an admin|an owner) can do this\.$|^You can only open your own profile\.$/, 403],
   [/not found\.?$/i, 404]
 ];
 
