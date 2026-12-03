@@ -287,3 +287,74 @@ Barchasi saytda (client/ + server/), GitHub'da (`432bf51`). Artifactda kamera yo
    - `localStorage` rejimi;
    - `window.claude` chaqiruvlarini olib tashlash;
    - SheetJS'ni yangi versiyaga almashtirish.
+
+## Sessiyalar: 2026-11-19 — 2026-12-03 (Face ID OpenCV'ga o'tkazildi)
+
+Barchasi GitHub'da (`a33c650`), Render'da ishlayapti.
+
+**Muammo:** face-api bilan a'zo faqat ro'yxatga olingan holatda turgandagina tanilardi.
+- Ro'yxatga olishda burilgan suratlar rad etilar edi.
+- Kamera 640×480 edi.
+
+**Ro'yxatga olish va o'rganish** (`1c2e694`):
+- 8 surat, bosh holati landmarklardan aniqlanadi (`client/src/face/pose.js`).
+- O'z-o'zidan o'rganish: `POST /api/members/:id/face/learn`, migratsiya `005_faces_learned`.
+  - Jami 20 tagacha descriptor; asl suratlar saqlanadi.
+  - Ishonchli tanishdan keyin qo'shiladi.
+- Kamera 1280×720.
+
+**OpenCV** (`f16c7a4`):
+- face-api olib tashlandi; brauzerda `@techstark/opencv-js` 5.0.0:
+  - YuNet (`cv.FaceDetectorYN`) — aniqlash, 5 nuqta;
+  - SFace — tanish; `FaceRecognizerSF` opencv.js'da yo'q, shuning uchun tekislash qo'lda: `face/align.js`, 112×112.
+- Descriptor 128 son, L2-normallashtirilgan. Masofa: birlik vektorlar orasidagi evklid masofa, d = √(2−2cos).
+- Chegaralar:
+  - `THRESHOLD` 1.10 (cos 0.395); `MARGIN` 0.10; `CONSISTENT` 0.70;
+  - `LEARN_DIST` 1.0; `SAME_FACE` 1.15; server `DUPLICATE` 0.45.
+- Modellar `client/scripts/fetch-models.mjs` orqali yuklanadi:
+  - manba: opencv_zoo; SHA-256 tekshiriladi;
+  - `predev`/`prebuild` da ishlaydi; `public/models` git'da yo'q;
+  - YuNet 0.2 MB, SFace 37 MB.
+- Migratsiya `006_faces_model`:
+  - `faces.model` ustuni; eski `faceapi` yozuvlari solishtirilmaydi;
+  - profilda "qayta ro'yxatga oling" ko'rsatiladi.
+
+**Production tuzatishlari** (Render'da "Could not load the face models"):
+- `9d363b6` — CSP (`server/src/app.js`, helmet): `script-src` ga `'wasm-unsafe-eval'` va `'unsafe-eval'` qo'shildi.
+  - Sabab: opencv.js WASM kompilyatsiya qiladi va Emscripten `new Function()` ishlatadi.
+  - Foydalanuvchi `unsafe-eval` ni tanladi; muqobili — OpenCV'ni Web Worker'ga ko'chirish.
+- `48d3297`:
+  - `index.html` endi `Cache-Control: no-store` (eski CSP brauzer keshida qolib ketardi);
+  - model yuklash 3 martagacha qayta urinadi;
+  - xato sababi konsolga va kamera oynasiga chiqadi (`loadFailReason`).
+- `a33c650`:
+  - opencv.js bundle'dan chiqarildi: `?url` asset + `<script>` → `window.cv`;
+  - sabab: Vite/rolldown CJS interop "Promise.prototype.then called on incompatible receiver" berardi;
+  - testlarda `setOpenCvLoader()`.
+
+**Natija:** foydalanuvchida ishladi, "eng yaqin" ≈ 0.40 (cos ≈ 0.92).
+
+**Testlar:** client 234, server 84.
+
+**Lokal production tekshiruvi:** `npm --prefix client run build`, keyin `npm --prefix server start` → http://localhost:3000. Dev rejim (5173) CSP va build xatolarini ko'rsatmaydi.
+
+### Kechiktirilgan g'oyalar (foydalanuvchi "keyinroq" dedi)
+- **Turniket:** elektr tirsakli turniket, ustunida RFID o'quvchi.
+  - Reja: server qaror qiladi; ESP32 rele kontrollerning Exit/Open klemmasini ulaydi.
+  - Avval rasmga aldanishdan himoya (liveness) kerak.
+  - Kontroller modeli noma'lum.
+- **Telegram hisobotlar:** yopiq kanalga kunlik, haftalik va oylik Excel.
+  - Bot tokeni Render env'da saqlanadi.
+  - Render uxlagani uchun cron-job.org ishlatiladi.
+  - Hech qachon ochiq @beksportklubi ga yuborilmaydi.
+  - Jadval tasdiqlanmagan.
+
+### Keyingi sessiya shu bilan boshlanadi
+1. Foydalanuvchi "boshqa tuzatadigan narsalar bor" dedi — ro'yxatini so'rash.
+2. Face ID sinovi:
+   - begona odam (≈1.2+ va `far` bo'lishi kerak);
+   - ikki a'zo adashmasligi;
+   - yon tomondan, uzoqdan, ko'zoynak bilan.
+   - Kerak bo'lsa `POSE_RULES` (yuqori/past) va THRESHOLD'ni sozlash.
+3. Telegram hisobotlar — boshqa tuzatishlar bilan birga.
+4. Sinalmagan: a'zo roli bilan kirish; 4 ta look.
