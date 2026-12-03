@@ -4,7 +4,7 @@ import GYM from '../../client/src/core/gym.js';
 import { createApp } from '../src/app.js';
 import { run, reload, _resetForTests } from '../src/core.js';
 import { query, closePool } from '../src/db.js';
-import { applyEnvAdmin, ensureFirstAdmin, ensureOwner } from '../src/seed.js';
+import { applyEnvAdmin, applyEnvOwner, ensureFirstAdmin, revertAutoOwner } from '../src/seed.js';
 
 const hasDb = !!process.env.DATABASE_URL;
 const app = createApp();
@@ -177,77 +177,88 @@ describe.runIf(hasDb)('owner role: API', () => {
   });
 });
 
-describe.runIf(hasDb)('owner promotion at start', () => {
+describe.runIf(hasDb)('owner account from the environment', () => {
   const owners = async () => (await query("SELECT username FROM users WHERE role = 'owner' ORDER BY username")).rows.map((r) => r.username);
-  const audits = async () => (await query("SELECT detail, by FROM audit WHERE action = 'OWNER_PROMOTED'")).rows;
+  const roleOf = async (name) => (await query('SELECT role FROM users WHERE lower(username) = lower($1)', [name])).rows[0]?.role;
+  const pwOk = async (name, pw) => GYM.verifyPassword(pw, (await query('SELECT password FROM users WHERE lower(username) = lower($1)', [name])).rows[0].password);
   const mk = async (id, name, role) => query('INSERT INTO users (id, username, password, role, created_at) VALUES ($1, $2, $3, $4, now())', [id, name, 'hash-keep', role]);
+  const ENV = { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'admin-pass-1', OWNER_USERNAME: 'Rustam', OWNER_PASSWORD: 'owner-pass-1' };
   afterAll(closePool);
 
-  it('does nothing on an empty database, and creates no account', async () => {
+  it('nothing set: no owner is made, and the admin stays an admin', async () => {
     await wipe();
-    expect(await ensureOwner({})).toBeNull();
-    expect((await query('SELECT count(*)::int n FROM users')).rows[0].n).toBe(0);
+    await ensureFirstAdmin({ random: false });
+    expect(await applyEnvOwner({})).toBeNull();
+    expect(await revertAutoOwner()).toEqual([]);
+    expect(await owners()).toEqual([]);
+    expect(await roleOf('admin')).toBe('admin');
   });
 
-  it('promotes "admin" by default, once, writing one audit row by "system" and keeping the password', async () => {
+  it('OWNER_USERNAME + OWNER_PASSWORD create a separate owner account; the admin account stays an admin', async () => {
     await wipe();
-    await mk('u_admin', 'admin', 'admin'); await mk('u2', 'other', 'admin');
-    expect(await ensureOwner({})).toBe('admin');
-    expect(await owners()).toEqual(['admin']);
-    expect(await audits()).toEqual([{ detail: 'admin', by: 'system' }]);
-    expect((await query("SELECT password FROM users WHERE id = 'u_admin'")).rows[0].password).toBe('hash-keep');
-    expect(await ensureOwner({})).toBeNull();            /* idempotent */
-    expect((await audits())).toHaveLength(1);
+    expect(await applyEnvAdmin(ENV)).toBe('created');
+    expect(await applyEnvOwner(ENV)).toBe('created');
+    expect(await owners()).toEqual(['Rustam']);
+    expect(await roleOf('admin')).toBe('admin');
+    expect(await pwOk('rustam', 'owner-pass-1')).toBe(true);
+    expect(await pwOk('admin', 'admin-pass-1')).toBe(true);
   });
 
-  it('prefers OWNER_USERNAME, then ADMIN_USERNAME, case-insensitively', async () => {
-    await wipe();
-    await mk('u1', 'Bek', 'admin'); await mk('u2', 'Rustam', 'admin'); await mk('u3', 'admin', 'admin');
-    expect(await ensureOwner({ OWNER_USERNAME: 'RUSTAM', ADMIN_USERNAME: 'bek' })).toBe('Rustam');
-    await wipe();
-    await mk('u1', 'Bek', 'admin'); await mk('u3', 'admin', 'admin');
-    expect(await ensureOwner({ ADMIN_USERNAME: 'bek' })).toBe('Bek');
-    expect(await owners()).toEqual(['Bek']);
+  it('on a restart the password is reset and the role kept; an existing account of that name becomes the owner', async () => {
+    expect(await applyEnvOwner({ ...ENV, OWNER_PASSWORD: 'other-pass-2' })).toBe('reset');
+    expect(await pwOk('rustam', 'other-pass-2')).toBe(true);
+    await mk('u_bek', 'bek', 'admin');
+    expect(await applyEnvOwner({ OWNER_USERNAME: 'BEK', OWNER_PASSWORD: 'bek-pass-12' })).toBe('reset');
+    expect(await roleOf('bek')).toBe('owner');
   });
 
-  it('does nothing when an owner exists already, or when the named account does not exist or is a member', async () => {
+  it('is ignored without a valid username or with a short password', async () => {
     await wipe();
-    await mk('u1', 'admin', 'admin'); await mk('u2', 'chief', 'owner');
-    expect(await ensureOwner({})).toBeNull();
-    expect(await owners()).toEqual(['chief']);
-    expect(await audits()).toEqual([]);
-    await wipe();
-    await mk('u1', 'someone', 'admin'); await mk('u3', 'admin', 'member');
-    expect(await ensureOwner({})).toBeNull();
-    expect(await ensureOwner({ OWNER_USERNAME: 'ghost' })).toBeNull();
+    expect(await applyEnvOwner({ OWNER_PASSWORD: 'long-enough-1' })).toBeNull();
+    expect(await applyEnvOwner({ OWNER_USERNAME: 'x', OWNER_PASSWORD: 'long-enough-1' })).toBeNull();
+    expect(await applyEnvOwner({ OWNER_USERNAME: 'rustam', OWNER_PASSWORD: 'short' })).toBeNull();
     expect(await owners()).toEqual([]);
   });
 
-  it('ADMIN_PASSWORD no longer demotes the owner back to admin', async () => {
+  it('the same name in ADMIN_USERNAME and OWNER_USERNAME: the account is the owner', async () => {
     await wipe();
-    await ensureFirstAdmin({ random: false });
-    expect(await ensureOwner({})).toBe('admin');
-    expect(await applyEnvAdmin({ ADMIN_PASSWORD: 'new-password-9' })).toBe('reset');
-    expect(await owners()).toEqual(['admin']);
-    expect(await GYM.verifyPassword('new-password-9', (await query("SELECT password FROM users WHERE id = 'u_admin'")).rows[0].password)).toBe(true);
+    const env = { ...ENV, ADMIN_USERNAME: 'rustam' };
+    expect(await applyEnvAdmin(env)).toBeNull();
+    expect(await applyEnvOwner(env)).toBe('created');
+    expect(await roleOf('rustam')).toBe('owner');
   });
 
-  it('a fresh deployment: ADMIN_PASSWORD creates the account, then it becomes the owner', async () => {
+  it('an admin account an earlier version made owner by itself goes back to admin once the real owner exists', async () => {
     await wipe();
-    expect(await applyEnvAdmin({ ADMIN_USERNAME: 'bek', ADMIN_PASSWORD: 'long-enough-1' })).toBe('created');
-    expect(await ensureOwner({ ADMIN_USERNAME: 'bek' })).toBe('bek');
-    expect(await owners()).toEqual(['bek']);
+    await mk('u_admin', 'admin', 'owner');
+    await query("INSERT INTO audit (id, d, action, detail, created_at, by) VALUES ('a1', '2026-12-03', 'OWNER_PROMOTED', 'admin', '2026-12-03T10:00:00', 'system')");
+    expect(await revertAutoOwner()).toEqual([]);              /* no other owner yet: kept, never ownerless */
+    expect(await roleOf('admin')).toBe('owner');
+    expect(await applyEnvOwner(ENV)).toBe('created');
+    expect(await revertAutoOwner()).toEqual(['admin']);
+    expect(await owners()).toEqual(['Rustam']);
+    expect(await roleOf('admin')).toBe('admin');
+    expect(await revertAutoOwner()).toEqual([]);              /* idempotent */
   });
 
-  it('the promotion and the ADMIN_PASSWORD rows are hidden from admins', async () => {
+  it('ADMIN_PASSWORD makes the admin account an admin again when the owner is set in the environment', async () => {
+    await wipe();
+    await mk('u_admin', 'admin', 'owner');
+    expect(await applyEnvAdmin(ENV)).toBe('reset');
+    expect(await roleOf('admin')).toBe('admin');
+    await query("UPDATE users SET role = 'owner' WHERE username = 'admin'");
+    expect(await applyEnvAdmin({ ADMIN_PASSWORD: 'admin-pass-1' })).toBe('reset');   /* no owner in the env: kept */
+    expect(await roleOf('admin')).toBe('owner');
+  });
+
+  it("the owner's environment rows are hidden from admins; the owner sees them", async () => {
     await wipe();
     _resetForTests();
-    await mk('u1', 'bek', 'admin'); await mk('u2', 'mgr', 'admin');
-    await applyEnvAdmin({ ADMIN_USERNAME: 'bek', ADMIN_PASSWORD: 'long-enough-1' });
-    await ensureOwner({ ADMIN_USERNAME: 'bek' });
+    await applyEnvAdmin(ENV); await applyEnvOwner(ENV); await applyEnvOwner(ENV);
     await run(null, () => reload());
-    const seen = async (id) => run(id, (G) => G.listAudit().map((r) => r.action));
-    expect(await seen('u1')).toEqual(expect.arrayContaining(['OWNER_PROMOTED', 'PASSWORD_RESET']));
-    expect(await seen('u2')).toEqual([]);
+    const ids = (await query('SELECT id, username FROM users')).rows.reduce((o, r) => ({ ...o, [r.username]: r.id }), {});
+    const seen = async (id) => run(id, (G) => G.listAudit().map((r) => r.detail));
+    expect(await seen(ids.Rustam)).toEqual(expect.arrayContaining(['admin (ADMIN_PASSWORD)', 'Rustam (OWNER_PASSWORD)']));
+    expect(await seen(ids.admin)).toEqual(['admin (ADMIN_PASSWORD)']);
   });
 });

@@ -2,9 +2,10 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { closePool } from './db.js';
 import { runMigrations } from './migrate.js';
-import { applyEnvAdmin, ensureFirstAdmin, ensureOwner } from './seed.js';
+import { applyEnvAdmin, applyEnvOwner, ensureFirstAdmin, revertAutoOwner } from './seed.js';
 
-/* on every start: bring the database schema up to date, and on a brand-new database create the first admin */
+/* on every start: bring the database schema up to date, create the first admin on a brand-new database, and apply the
+   ADMIN_* and OWNER_* accounts from the environment */
 async function start() {
   await runMigrations((m) => console.log(m));
   const fromEnv = await applyEnvAdmin();
@@ -16,8 +17,10 @@ async function start() {
     console.log('Sign in and change it at once under "My Password". It is not shown again.');
     console.log('================================================================');
   }
-  const owner = await ensureOwner();
-  if (owner) console.log(`Owner role given to "${owner}".`);
+  const envOwner = await applyEnvOwner();
+  if (envOwner) console.log(`Owner from OWNER_PASSWORD: ${envOwner}. Sign in, then remove OWNER_PASSWORD from the environment.`);
+  const back = await revertAutoOwner();
+  if (back.length) console.log(`Back to admin: ${back.join(', ')} (the owner is its own account now).`);
   const server = createApp().listen(config.port, () => {
     console.log(`Bek Sport Gym: http://localhost:${config.port} (${config.env})`);
   });
