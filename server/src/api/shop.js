@@ -1,9 +1,10 @@
 import { Router } from 'express';
+import { checkIdParam } from '../http.js';
 import { call } from './call.js';
 import { requireStaff } from '../auth/middleware.js';
 
 /* the desk shop: products, sales, restocks. Staff only. */
-export const shopRouter = Router();
+export const shopRouter = checkIdParam(Router());
 shopRouter.use(requireStaff);
 
 /* products by name and the latest sales, what the Shop page shows */

@@ -30,9 +30,16 @@ export const weeklyFileName = (from, to) => `bek-sport-haftalik-${from}_${to}.xl
 export const clientsFileName = (date) => `bek-sport-klientlar-${date}.xlsx`;
 
 /* ---------- labels ---------- */
-const DENY_UZ = { frozen: 'Muzlatilgan', no_plan: 'Reja yo\'q', finished: 'Mashg\'ulotlar tugagan', expired: 'Muddati tugagan', not_training_day: 'Mashg\'ulot kuni emas' };
+const DENY_UZ = { frozen: 'Muzlatilgan', no_plan: 'Reja yo\'q', finished: 'Mashg\'ulotlar tugagan', expired: 'Muddati tugagan', not_training_day: 'Mashg\'ulot kuni emas', not_started: 'Obuna hali boshlanmagan' };
 const STATUS_UZ = { active: 'Faol', frozen: 'Muzlatilgan', expired: 'Muddati tugagan', none: 'Reja yo\'q' };
 const TYPE_UZ = { sessions: 'Mashg\'ulotlar soni', days: 'Muddatli' };
+/* the core's English category codes (PAY_CATS, INCOME_CATS, EXPENSE_CATS in client/src/core/gym.js), as the Uzbek words the gym uses */
+const CAT_UZ = {
+  membership: 'Abonement', 'personal training': 'Shaxsiy trener', shop: "Do'kon", other: 'Boshqa',
+  'day pass': 'Bir kunlik', 'locker rental': 'Shkaf ijarasi',
+  rent: 'Ijara', salary: 'Maosh', repair: "Ta'mirlash", equipment: 'Jihozlar', utilities: "Kommunal to'lovlar", marketing: 'Marketing', 'shop stock': "Do'kon tovari"
+};
+const catUz = (c) => CAT_UZ[c] || c;
 const TXN_UZ = { payment: 'To\'lov', income: 'Kirim', sale: 'Sotuv', expense: 'Xarajat' };
 function leftText(remaining, subType) {
   if (remaining == null) return '';
@@ -73,8 +80,9 @@ export function buildWeekly(G, from, to) {
   const inWeek = (d) => d >= from && d <= to;
   const who = (id) => (id && S.clients[id] ? S.clients[id].name : '');
   const tx = [];
-  G.values('txns').filter((t) => inWeek(t.d)).forEach((t) => tx.push({
-    date: t.d, time: (t.created_at || '').slice(11, 16), type: t.txn_type === 'payment' ? 'payment' : 'income',
+  /* money RECEIVED only, the same rule as dayStats: a charge or a debt adjustment moves what a member owes, it is not income */
+  G.values('txns').filter((t) => inWeek(t.d) && (t.txn_type === 'payment' || t.txn_type === 'income')).forEach((t) => tx.push({
+    date: t.d, time: (t.created_at || '').slice(11, 16), type: t.txn_type,
     category: t.category || '', name: who(t.client) || (isDayPass(t) ? t.note || '' : ''), note: t.note || '', amount: t.amount
   }));
   G.values('sales').filter((s) => inWeek(s.d)).forEach((s) => tx.push({
@@ -176,7 +184,7 @@ export function weeklyWorkbook(W) {
   return book([
     { name: 'Haftalik', widths: [14, 12, 12, 14, 16, 16, 16], rows: [['Bek Sport Gym: haftalik hisobot', dmy(W.from) + ' – ' + dmy(W.to)], [], head, ...days, total] },
     { name: 'Operatsiyalar', widths: [12, 8, 12, 24, 28, 26, 16], rows: [['Sana', 'Vaqt', 'Tur', 'Toifa', 'Ism', 'Izoh', 'Summa (so\'m)']]
-      .concat(W.transactions.map((x) => [dmy(x.date), x.time, TXN_UZ[x.type] || x.type, x.category, x.name, x.note, x.amount])) }
+      .concat(W.transactions.map((x) => [dmy(x.date), x.time, TXN_UZ[x.type] || x.type, x.type === 'sale' ? x.category : catUz(x.category), x.name, x.note, x.amount])) }
   ]);
 }
 

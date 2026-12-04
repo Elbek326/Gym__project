@@ -10,5 +10,5 @@ export function phoneKey(p) {
 /* does the typed text look like a phone number (rather than a login)? Only used to skip a pointless phone lookup */
 export function looksLikePhone(text) {
   const s = String(text || '').trim();
-  return /^[+\d][\d\s()-]*$/.test(s) && phoneKey(s).length >= 7;
+  return /^[+(\d][\d\s().-]*$/.test(s) && phoneKey(s).length >= 7;
 }

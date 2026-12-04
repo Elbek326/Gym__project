@@ -468,5 +468,19 @@ describe.runIf(hasDb)('telegram bot for members', () => {
       const api = await request(app).get('/api/health');
       expect(api.headers['content-security-policy']).not.toContain('telegram');
     });
+    it('styles and fonts come from this site only (no https: wildcard); inline styles stay', async () => {
+      const csp = (await request(app).get('/')).headers['content-security-policy'];
+      expect(csp).toContain("style-src 'self' 'unsafe-inline'");
+      expect(csp).toContain("font-src 'self' data:");
+      expect(csp).not.toMatch(/(style|font)-src[^;]*https:/);
+      expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
+    });
+    it('face models are cached for a year and immutable; other root files are not', async () => {
+      const m = await request(app).get('/models/face_detection_yunet_2023mar.onnx?v=abcdef012345');
+      expect(m.status).toBe(200);
+      expect(m.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect((await request(app).get('/favicon.png')).headers['cache-control']).toBe('public, max-age=0');
+      expect((await request(app).get('/')).headers['cache-control']).toBe('no-store');
+    });
   });
 });

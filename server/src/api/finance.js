@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { call } from './call.js';
 import { requireStaff } from '../auth/middleware.js';
-import { HttpError } from '../http.js';
+import { HttpError, checkIdParam } from '../http.js';
 
 /* money in and out of the gym (not member debts): month view, expenses, other income. Staff only. */
-export const financeRouter = Router();
+export const financeRouter = checkIdParam(Router());
 financeRouter.use(requireStaff);
 
 function month(req) {

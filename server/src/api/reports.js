@@ -13,6 +13,11 @@ function month(v) {
 }
 /* the few member fields a list row needs (no note, no debt history) */
 function brief(c) { return c ? { id: c.id, name: c.name, image: c.image || null } : null; }
+/* the same without the photo, for lists whose page draws only a name (the photo is the biggest part of a row, ~40 KB) */
+function nameOnly(c) { return c ? { id: c.id, name: c.name } : null; }
+/* analytics lists show their first 40 rows with an avatar; the rest only feed a count, so they carry no photo */
+const SHOWN = 40;
+const photoFirst = (c, i) => (i < SHOWN ? brief(c) : nameOnly(c));
 
 reportsRouter.get('/dashboard', requireStaff, async (req, res) => {
   res.json(await call(req, (G) => {
@@ -21,9 +26,10 @@ reportsRouter.get('/dashboard', requireStaff, async (req, res) => {
     /* today's visits with the member and what is left on their plan, as the dashboard list shows */
     D.todays = D.todays.map((v) => {
       const c = S.clients[v.client]; const sub = c ? G.activeSub(c.id) : null;
-      return { ...v, member: brief(c), remaining: sub ? G.subRemaining(sub, D.today) : null, sub_type: sub ? sub.sub_type : null };
+      return { ...v, member: nameOnly(c), remaining: sub ? G.subRemaining(sub, D.today) : null, sub_type: sub ? sub.sub_type : null };
     });
-    D.expiring = D.expiring.map((e) => ({ member: brief(e.c), rem: e.rem, label: e.label, urgency: e.urgency }));
+    /* the dashboard shows names only here (no avatar), and only the 8 most urgent (the list is already sorted by urgency) */
+    D.expiring = D.expiring.slice(0, 8).map((e) => ({ member: nameOnly(e.c), rem: e.rem, label: e.label, urgency: e.urgency }));
     D.members_total = G.values('clients').length;
     D.has_sample = G.hasSample();
     return D;
@@ -35,8 +41,8 @@ reportsRouter.get('/analytics', requireStaff, async (req, res) => {
   const ym = month(req.query.month);
   res.json(await call(req, (G) => ({
     report: G.monthlyReport(ym),
-    newMembers: G.newMembers(ym).map((c) => ({ ...brief(c), created_at: c.created_at })),
-    lost: G.lostMembers().map((x) => ({ member: brief(x.c), last: x.last, gap: x.gap, status: x.status })),
+    newMembers: G.newMembers(ym).map((c, i) => ({ ...photoFirst(c, i), created_at: c.created_at })),
+    lost: G.lostMembers().map((x, i) => ({ member: photoFirst(x.c, i), last: x.last, gap: x.gap, status: x.status })),
     attendance: G.attendanceSeries(30)
   })));
 });

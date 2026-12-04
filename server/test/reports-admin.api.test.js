@@ -75,13 +75,13 @@ describe.runIf(hasDb)('dashboard, reports and admin API', () => {
   });
 
   it('staff accounts: add, list, reset, delete, never a hash in a reply', async () => {
-    const add = await admin.post('/api/admin/users', { username: 'boss', password: 'boss-pass', role: 'admin' });
+    const add = await admin.post('/api/admin/users', { username: 'boss', password: 'boss-pass-12', role: 'admin' });
     expect(add.status).toBe(201);
     expect(add.body).toEqual({ id: expect.any(String), username: 'boss', role: 'admin', created_at: expect.any(String) });
     const list = (await admin.get('/api/admin/users')).body;
     expect(list.map((u) => u.username)).toEqual(['admin', 'boss']);   /* member logins are not listed here */
     expect(JSON.stringify(list)).not.toMatch(/pbkdf2|password/);
-    expect((await admin.post(`/api/admin/users/${add.body.id}/password`, { password: 'new-pass' })).status).toBe(200);
+    expect((await admin.post(`/api/admin/users/${add.body.id}/password`, { password: 'new-pass-1234' })).status).toBe(200);
     expect((await admin.put(`/api/admin/users/${add.body.id}/role`, { role: 'owner' })).body.error).toBe('Choose a valid role.');
     expect((await admin.del('/api/admin/users/u_admin')).body.error).toBe('You cannot delete your own account.');
     expect((await admin.del(`/api/admin/users/${add.body.id}`)).status).toBe(200);

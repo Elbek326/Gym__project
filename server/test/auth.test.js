@@ -95,19 +95,19 @@ describe.runIf(hasDb)('auth', () => {
   });
 
   it('changes the password and signs out the other sessions', async () => {
-    const name = await addUser('pw', 'old-pass');
-    const a = sid(await login(name, 'old-pass'));
-    const b = sid(await login(name, 'old-pass'));
-    const bad = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'x', next: 'new-pass', confirm: 'new-pass' });
+    const name = await addUser('pw', 'old-pass-1234');
+    const a = sid(await login(name, 'old-pass-1234'));
+    const b = sid(await login(name, 'old-pass-1234'));
+    const bad = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'x', next: 'new-pass-1234', confirm: 'new-pass-1234' });
     expect(bad.status).toBe(400);
     expect(bad.body.error).toBe('Current password is wrong.');
-    const short = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'old-pass', next: 'abc', confirm: 'abc' });
-    expect(short.body.error).toBe('New password must be at least 4 characters.');
-    const ok = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'old-pass', next: 'new-pass', confirm: 'new-pass' });
+    const short = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'old-pass-1234', next: 'abc', confirm: 'abc' });
+    expect(short.body.error).toBe('New password must be at least 10 characters.');
+    const ok = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'old-pass-1234', next: 'new-pass-1234', confirm: 'new-pass-1234' });
     expect(ok.status).toBe(200);
     expect((await request(app).get('/api/auth/me').set('Cookie', a)).body.user.username).toBe(name);
     expect((await request(app).get('/api/auth/me').set('Cookie', b)).body.user).toBeNull();
-    expect((await login(name, 'new-pass')).status).toBe(200);
+    expect((await login(name, 'new-pass-1234')).status).toBe(200);
   });
 
   it('password change needs a signed-in user', async () => {

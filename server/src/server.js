@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { closePool } from './db.js';
+import { warm } from './core.js';
 import { runMigrations } from './migrate.js';
 import { applyEnvAdmin, applyEnvOwner, ensureFirstAdmin, revertAutoOwner } from './seed.js';
 
@@ -24,6 +25,9 @@ async function start() {
   const server = createApp().listen(config.port, () => {
     console.log(`Bek Sport Gym: http://localhost:${config.port} (${config.env})`);
   });
+  /* load the tables into memory now, in the background (not awaited: the server already answers, e.g. /api/health).
+     If it fails, the first request that needs the data tries again. */
+  warm().catch((err) => console.error('Warm-up load failed (the first request will retry):', err.message));
   async function shutdown() {
     server.close();
     await closePool();

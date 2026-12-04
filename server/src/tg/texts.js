@@ -20,7 +20,8 @@ const DENIED = {
   finished: 'Obunangizdagi mashg\'ulotlar tugagan.',
   frozen: 'Obuna muzlatilgan.',
   no_plan: 'Faol obunangiz yo\'q.',
-  not_training_day: 'Bugun mashg\'ulot kuni emas.'
+  not_training_day: 'Bugun mashg\'ulot kuni emas.',
+  not_started: 'Obunangiz hali boshlanmagan.'
 };
 export function deniedText(name, reason) {
   return `${first(name)}, bugun kirish mumkin bo'lmadi. ${DENIED[reason] || 'Kirishga ruxsat yo\'q.'}\nBatafsil ma'lumot uchun administratorga murojaat qiling.`;

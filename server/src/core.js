@@ -47,14 +47,24 @@ function rowToRecord(row) {
 
 /* (re)reads every table into the core */
 export async function reload() {
+  /* the 10 SELECTs run side by side (one round trip of waiting, not ten: it matters on a Neon database that is far away) */
+  const names = Object.keys(COLUMNS);
+  const results = await Promise.all(names.map((t) => query(`SELECT * FROM ${q(t)}`)));
   const state = {};
-  for (const t of Object.keys(COLUMNS)) {
-    const { rows } = await query(`SELECT * FROM ${q(t)}`);
+  names.forEach((t, i) => {
     state[t] = {};
-    for (const row of rows) state[t][row.id] = rowToRecord(row);
-  }
+    for (const row of results[i].rows) state[t][row.id] = rowToRecord(row);
+  });
   GYM.loadState(state);
   loaded = true;
+}
+
+/* loads the tables at start, without making anybody wait: the first request finds them already in memory.
+   A request that arrives meanwhile waits for this same load instead of starting a second one. */
+let warming = null;
+export function warm() {
+  warming = reload().finally(() => { warming = null; });
+  return warming;
 }
 
 /* NOT NULL columns that older records may lack (sample data has no `by`, old backups may miss a note):
@@ -101,6 +111,7 @@ async function persist(ops) {
    Returns fn's result. Core rule errors (AppError) come through unchanged. */
 export function run(userId, fn) {
   const job = queue.then(async () => {
+    if (warming) await warming.catch(() => {});   /* a failed warm-up is retried just below */
     if (!loaded) await reload();
     pending = [];
     GYM.setSessionUser(userId);
@@ -114,7 +125,12 @@ export function run(userId, fn) {
       if (cascades) await reload();
       return out;
     } catch (err) {
-      if (pending.length) await reload().catch((e) => console.error('Reload after failure failed:', e.message));
+      if (pending.length) {
+        /* memory may now differ from the database. If the reload below fails too, it stays "not loaded", so the NEXT
+           call reloads from the database before acting, instead of working on a copy that never got saved */
+        loaded = false;
+        await reload().catch((e) => console.error('Reload after failure failed:', e.message));
+      }
       throw err;
     } finally {
       pending = [];
@@ -135,4 +151,5 @@ export function refreshRecord(t, id) {
   });
 }
 
-export function _resetForTests() { loaded = false; queue = Promise.resolve(); }
+export function _resetForTests() { loaded = false; queue = Promise.resolve(); warming = null; }
+export function _isLoaded() { return loaded; }

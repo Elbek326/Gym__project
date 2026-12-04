@@ -4,12 +4,12 @@ import { query, tx } from '../db.js';
 import { distance } from '../../../client/src/face/match.js';
 import { audit } from '../audit.js';
 import { requireStaff } from '../auth/middleware.js';
-import { HttpError } from '../http.js';
+import { HttpError, checkIdParam } from '../http.js';
 
 /* face check-in data. Matching happens in the reception browser; the server only keeps descriptors
    (no images) and hands them to staff screens. Check-in itself uses the normal POST /members/:id/checkin,
    so every check-in rule (plan, frozen, once a day, training days) still applies. */
-export const facesRouter = Router();
+export const facesRouter = checkIdParam(Router());
 /* staff only, set per route: this router is mounted at /api, so a router-wide guard would also block other /api paths */
 
 const SIZE = 128, MAX_SHOTS = 8;
@@ -38,7 +38,8 @@ async function member(id) {
 
 /* all members enrolled with the current engine, for matching at the reception screen (old-engine records are never compared) */
 facesRouter.get('/faces', requireStaff, async (req, res) => {
-  const r = await query(`SELECT c.id, c.name, c.image, f.descriptors || f.learned AS descriptors
+  /* no photo: the reception matcher uses only id, name and descriptors (client/src/face/watcher.js), and every photo added ~40 KB to this list */
+  const r = await query(`SELECT c.id, c.name, f.descriptors || f.learned AS descriptors
                            FROM faces f JOIN clients c ON c.id = f.client WHERE f.model = $1 ORDER BY c.name`, [MODEL]);
   res.json(r.rows);
 });

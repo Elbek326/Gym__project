@@ -1,10 +1,11 @@
-import { Router } from 'express';
+import { Router, json } from 'express';
+import { checkIdParam } from '../http.js';
 import { call } from './call.js';
 import { requireAdmin, requireOwner } from '../auth/middleware.js';
-import { COOKIE } from '../auth/sessions.js';
+import { COOKIE, endAccess } from '../auth/sessions.js';
 
 /* admin and owner: staff accounts, sample data. Backup and restore: owner only. */
-export const adminRouter = Router();
+export const adminRouter = checkIdParam(Router());
 adminRouter.use(requireAdmin);
 
 /* a staff account as the browser may see it: never the password hash */
@@ -23,6 +24,9 @@ adminRouter.put('/users/:id/role', async (req, res) => {
 });
 adminRouter.post('/users/:id/password', async (req, res) => {
   await call(req, (G) => G.resetPassword(req.params.id, (req.body || {}).password));
+  /* whoever knew the old password is signed out everywhere, and the account's Telegram links end (the caller's own
+     session stays when an admin resets themselves) */
+  await endAccess(req.params.id, req.params.id === req.user.id ? req.sessionToken : null);
   res.json({ ok: true });
 });
 adminRouter.delete('/users/:id', async (req, res) => {
@@ -39,8 +43,8 @@ adminRouter.get('/backup', requireOwner, async (req, res) => {
 });
 
 /* replaces EVERYTHING with the backup's contents. Every session ends (sessions belong to the old users),
-   so everybody, including the caller, signs in again. Body: { text: "<backup file contents>" } */
-adminRouter.post('/backup/restore', requireOwner, async (req, res) => {
+   so everybody, including the caller, signs in again. The 50 MB body parser sits here, after requireOwner (app.js skips this path), so an unsigned request is refused before any of its body is read. Body: { text: "<backup file contents>" } */
+adminRouter.post('/backup/restore', requireOwner, json({ limit: '50mb' }), async (req, res) => {
   await call(req, (G) => G.restoreBackup(String((req.body || {}).text || '')));
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true, signedOut: true });

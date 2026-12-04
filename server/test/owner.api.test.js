@@ -78,7 +78,7 @@ describe.runIf(hasDb)('owner role: API', () => {
   });
 
   it('an owner can create an owner and manage other owners', async () => {
-    const add = await owner.post('/api/admin/users', { username: 'third', password: 'abcd1234', role: 'owner' });
+    const add = await owner.post('/api/admin/users', { username: 'third', password: 'abcd123456', role: 'owner' });
     expect(add.status).toBe(201);
     expect(add.body.role).toBe('owner');
     expect((await owner.put(`/api/admin/users/${add.body.id}/role`, { role: 'admin' })).status).toBe(200);

@@ -5,8 +5,8 @@ import { query } from '../db.js';
 import { audit } from '../audit.js';
 import { HttpError } from '../http.js';
 import { publicUser, requireUser, signInBlock } from '../auth/middleware.js';
-import { lockedFor, recordFailure, recordSuccess } from '../auth/lockout.js';
-import { phoneKey } from '../tg/phone.js';
+import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from '../auth/lockout.js';
+import { looksLikePhone, phoneKey } from '../tg/phone.js';
 import { clientNameOfUser, linkOf, removeLink, saveLink } from '../tg/store.js';
 import { handleUpdate, publicBase } from '../tg/bot.js';
 
@@ -51,20 +51,29 @@ tgMemberRouter.post('/link', async (req, res) => {
   const id = String((req.body || {}).id || '').trim().slice(0, 80);
   const password = String((req.body || {}).password || '');
   const ip = req.ip, who = 'tg:' + tgUser.id;
-  const wait = Math.max(lockedFor(ip, id), lockedFor(ip, who), lockedFor('telegram', who));
+  /* what the person typed, as one key: every way of writing the same phone number (+998 90 123 45 67, 901234567...)
+     counts against the same limit, instead of each spelling getting a fresh 5 tries */
+  const idKey = looksLikePhone(id) ? 'ph:' + phoneKey(id) : id.toLowerCase();
+  const wait = Math.max(lockedFor(ip, idKey), lockedFor(ip, who), lockedFor('telegram', who));
   if (wait) throw new HttpError(429, `Too many attempts. Wait ${wait} seconds.`);
 
   /* every candidate is checked and a dummy hash is used when there is none, so the time never tells whether the phone exists */
   let found = null;
   const list = id ? await candidates(id) : [];
+  /* the accounts the guess is aimed at (shared with the web sign-in form), checked BEFORE any PBKDF2 work */
+  const accounts = !id ? [] : list.length ? list.map((u) => 'uid:' + u.id) : ['name:' + idKey];
+  const waitAccount = Math.max(0, ...accounts.map((a) => accountLockedFor(a)));
+  if (waitAccount) throw new HttpError(429, `Too many attempts. Wait ${waitAccount} seconds.`);
   if (!list.length) await GYM.verifyPassword(password, await dummy());
   for (const u of list) if (!found && (await GYM.verifyPassword(password, u.password)) && !(await signInBlock(u))) found = u;
   if (!found) {
-    recordFailure(ip, id); recordFailure(ip, who); recordFailure('telegram', who);
+    recordFailure(ip, idKey); recordFailure(ip, who); recordFailure('telegram', who);
+    accounts.forEach((a) => recordAccountFailure(a));
     await audit('TG_LINK_FAILED', 'Telegram sign-in failed');   /* no phone, no login: they may be someone else's */
     throw new HttpError(401, 'Wrong username or password.');
   }
-  recordSuccess(ip, id); recordSuccess(ip, who); recordSuccess('telegram', who);
+  recordSuccess(ip, idKey); recordSuccess(ip, who); recordSuccess('telegram', who);
+  recordAccountSuccess('uid:' + found.id);
 
   const old = await linkOf(tgUser.id);
   if (old && old.user_id !== found.id) await audit('TG_UNLINKED', await clientNameOfUser(old.user_id), old.user_id);

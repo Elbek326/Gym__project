@@ -1,12 +1,22 @@
 import { Router } from 'express';
+import { checkIdParam } from '../http.js';
 import { call } from './call.js';
 import { requireStaff, requireUser } from '../auth/middleware.js';
 import { deniedReason, recordDenied } from './denied.js';
 import { notifyCheckIn, notifyDenied } from '../tg/store.js';
+import { query } from '../db.js';
+import { endAccess } from '../auth/sessions.js';
+
+/* a member's password was reset by staff: that member's login accounts are signed out everywhere and their Telegram
+   links end, so whoever knew the old password loses access at once */
+async function endMemberAccess(clientId) {
+  const r = await query('SELECT id FROM users WHERE client = $1', [clientId]);
+  for (const u of r.rows) await endAccess(u.id);
+}
 
 /* members and their subscriptions. Every rule lives in the core; these routes only translate HTTP to core calls.
    Staff-only routes are guarded twice: here (fast 403) and again inside the core. */
-export const membersRouter = Router();
+export const membersRouter = checkIdParam(Router());
 const PER_PAGE = 25;
 
 /* the fields a member form may send; nothing else reaches the core */
@@ -23,7 +33,7 @@ function memberFields(b = {}) {
 membersRouter.get('/', requireStaff, async (req, res) => {
   const all = req.query.all === '1';
   const out = await call(req, (G) => {
-    const R = G.memberRows({ q: req.query.q, filter: req.query.filter });
+    const R = G.memberRows({ q: req.query.q, filter: req.query.filter, slim: req.query.slim === '1' });
     const pg = all ? G.paginate(R.rows, 1, Math.max(1, R.rows.length)) : G.paginate(R.rows, req.query.page, PER_PAGE);
     return { counts: R.counts, ...pg, total_all: G.values('clients').length, has_sample: G.hasSample() };
   });
@@ -51,7 +61,9 @@ membersRouter.get('/:id', requireUser, async (req, res) => {
 membersRouter.put('/:id', requireStaff, async (req, res) => {
   const f = memberFields(req.body);
   if (!('image' in (req.body || {}))) delete f.image;   /* image left out = keep the current photo */
-  res.json(await call(req, (G) => G.updateClient(req.params.id, f)));
+  const out = await call(req, (G) => G.updateClient(req.params.id, f));
+  if (typeof f.password === 'string' && f.password) await endMemberAccess(req.params.id);   /* the form also sets the login password */
+  res.json(out);
 });
 
 membersRouter.delete('/:id', requireStaff, async (req, res) => {
@@ -122,5 +134,6 @@ membersRouter.get('/:id/login', requireStaff, async (req, res) => {
 });
 membersRouter.post('/:id/login/password', requireStaff, async (req, res) => {
   await call(req, (G) => G.resetMemberPassword(req.params.id, (req.body || {}).password));
+  await endMemberAccess(req.params.id);
   res.json({ ok: true });
 });

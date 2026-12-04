@@ -6,7 +6,7 @@ import { audit } from '../audit.js';
 import { refreshRecord } from '../core.js';
 import { HttpError } from '../http.js';
 import { COOKIE, cookieOptions, createSession, destroySession, destroyOtherSessions } from './sessions.js';
-import { lockedFor, recordFailure, recordSuccess } from './lockout.js';
+import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from './lockout.js';
 import { publicUser, requireUser, signInBlock } from './middleware.js';
 
 export const authRouter = Router();
@@ -20,18 +20,26 @@ authRouter.post('/login', async (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
   const ip = req.ip;
+  /* the cheap checks come first: a locked address never costs the server a PBKDF2 hash */
   const wait = lockedFor(ip, username);
   if (wait) throw new HttpError(429, `Too many attempts. Wait ${wait} seconds.`);
 
   const r = await query('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);
   const u = r.rows[0] || null;
+  /* the account itself, whatever the address: the same key the Telegram form uses for this user */
+  const account = u ? 'uid:' + u.id : 'name:' + username.toLowerCase();
+  const waitAccount = accountLockedFor(account);
+  if (waitAccount) throw new HttpError(429, `Too many attempts. Wait ${waitAccount} seconds.`);
   const ok = await GYM.verifyPassword(password, u ? u.password : await dummy());
   if (!u || !ok) {
     recordFailure(ip, username);
-    await audit('LOGIN_FAILED', 'Username: ' + username.slice(0, 40));
+    recordAccountFailure(account);
+    /* people type their password into the username box: text that is not an existing account is never stored */
+    await audit('LOGIN_FAILED', 'Username: ' + (u ? u.username : '(unknown)'));
     throw new HttpError(401, 'Wrong username or password.');
   }
   recordSuccess(ip, username);
+  recordAccountSuccess(account);
   const block = await signInBlock(u);
   if (block) {
     await audit('LOGIN_FAILED', 'Username: ' + u.username);
@@ -59,7 +67,9 @@ authRouter.post('/password', requireUser, async (req, res) => {
   const { current, next, confirm } = req.body || {};
   const u = req.user;
   if (!(await GYM.verifyPassword(String(current || ''), u.password))) throw new HttpError(400, 'Current password is wrong.');
-  if (String(next || '').length < 4) throw new HttpError(400, 'New password must be at least 4 characters.');
+  /* a longer minimum for staff (they can change money and see every member); existing short passwords still sign in */
+  const min = u.role === 'member' ? 8 : 10;
+  if (String(next || '').length < min) throw new HttpError(400, `New password must be at least ${min} characters.`);
   if (next !== confirm) throw new HttpError(400, 'The new passwords do not match.');
   await query('UPDATE users SET password = $1 WHERE id = $2', [await GYM.hashPassword(String(next)), u.id]);
   await refreshRecord('users', u.id);                   /* the core's copy must not keep the old hash */

@@ -1,6 +1,7 @@
 import { query } from '../db.js';
 import { HttpError } from '../http.js';
-import { COOKIE, findSession, readCookie } from './sessions.js';
+import { COOKIE, cookieOptions, findSession, readCookie } from './sessions.js';
+import { config } from '../config.js';
 import { telegramAuth } from '../tg/store.js';
 
 /* the same rules as the core's roleOk() and loginBlock(): only owner, admin and member exist,
@@ -35,8 +36,13 @@ export async function loadUser(req, res, next) {
     return next();
   }
   if (req.sessionToken) {
-    const u = await findSession(req.sessionToken);
-    if (u && !(await signInBlock(u))) req.user = u;
+    const s = await findSession(req.sessionToken);
+    if (s && !(await signInBlock(s.user))) {
+      req.user = s.user;
+      /* the server just slid the session forward: slide the cookie with it, or an always-open desk tab would be signed
+         out 12 hours after login even though it was in use all day */
+      if (s.slid) res.cookie(COOKIE, req.sessionToken, cookieOptions(config.env === 'production', s.maxAgeMs));
+    }
   }
   next();
 }

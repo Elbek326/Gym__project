@@ -8,7 +8,8 @@ const REASONS = [
   [/ has no active subscription\.$/, 'no_plan'],
   [/ has no sessions left\.$/, 'finished'],
   [/^The subscription of .+ expired on /, 'expired'],
-  [/ is not a training day for /, 'not_training_day']
+  [/ is not a training day for /, 'not_training_day'],
+  [/^Plan starts on /, 'not_started']
 ];
 export function deniedReason(message) {
   const hit = REASONS.find(([re]) => re.test(String(message || '')));

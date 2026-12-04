@@ -30,6 +30,8 @@ function allowTelegramFraming(res) {
   res.removeHeader('X-Frame-Options');
 }
 
+export const RESTORE_PATH = '/api/admin/backup/restore';
+
 /* builds the Express app without listening, so tests can use it directly */
 export function createApp() {
   const app = express();
@@ -39,15 +41,24 @@ export function createApp() {
      'wasm-unsafe-eval' lets the browser compile its WebAssembly, and 'unsafe-eval' lets its Emscripten bindings build
      functions with new Function(). Inline and foreign scripts stay blocked ('self' only, script-src-attr 'none').
      A stricter alternative is to run OpenCV in a Web Worker served with its own policy. */
-  app.use(helmet({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"] } } }));
+  /* Styles and fonts are the site's own: helmet's defaults also allow any https: origin for both, which nothing needs
+     now that the fonts are self-hosted. 'unsafe-inline' stays for style only (the pages set inline style attributes). */
+  app.use(helmet({ contentSecurityPolicy: { directives: {
+    scriptSrc: ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"],
+    styleSrc: ["'self'", "'unsafe-inline'"],
+    fontSrc: ["'self'", 'data:']
+  } } }));
+  /* API answers carry personal data and change at any moment: no browser, proxy or Cloudflare may keep a copy */
+  app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   /* secret-authenticated (not cookie-authenticated), may send an empty body: so before the JSON-only CSRF guard */
   app.use('/api/cron', cronRouter);
   /* the Telegram bot's webhook: authorised by its own secret header, reads its own JSON body */
   app.use('/api/telegram/webhook', webhookRouter);
   app.use('/api', jsonOnlyWrites);
-  /* request bodies: 1 MB is plenty (a member photo is ~40 KB); only a backup restore may be large */
-  const small = express.json({ limit: '1mb' }), large = express.json({ limit: '50mb' });
-  app.use((req, res, next) => (req.path === '/api/admin/backup/restore' ? large : small)(req, res, next));
+  /* request bodies: 1 MB is plenty (a member photo is ~40 KB). The backup restore may be large, but its 50 MB parser is
+     attached to that route itself, AFTER the owner check (admin.js), so nobody can make the server buffer 50 MB unsigned. */
+  const small = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (req.path === RESTORE_PATH ? next() : small(req, res, next)));
   app.use('/api', loadUser);
 
   app.use('/api/auth', authRouter);
@@ -80,6 +91,9 @@ export function createApp() {
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
   if (existsSync(path.join(dist, 'index.html'))) {
     app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }));
+    /* the face models never change under one file name, and the client asks for models/<file>?v=<hash of the pinned file>,
+       so a new model is a new URL: a year-long cache is safe and the models are downloaded once per device */
+    app.use('/models', express.static(path.join(dist, 'models'), { immutable: true, maxAge: '1y' }));
     app.use(express.static(dist, { index: false, maxAge: 0 }));
     app.get(/^(?!\/api\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
