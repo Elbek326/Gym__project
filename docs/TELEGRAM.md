@@ -131,14 +131,48 @@ Faqat **a'zo akkaunti** (Foydalanuvchilar bo'limida klientga berilgan login) bog
 ## 11. Uzish (unlink)
 
 - Botda `/chiqish`, yoki Mini App ichida **"Telegram'dan uzish"** tugmasi (yon menyuda, odatdagi "Chiqish" o'rnida).
-- Uzilgach xabarlar to'xtaydi; qayta ulash uchun yana kabinetni ochib kirish kerak. Bir Telegram hisobi bitta a'zo akkauntiga bog'lanadi; boshqa akkaunt bilan kirsa, eski bog'lanish almashadi.
+- Uzilgach xabarlar to'xtaydi; qayta ulash uchun yana kabinetni ochib kirish kerak. Bir Telegram hisobi bitta a'zo akkauntiga bog'lanadi, va bitta a'zoga bitta Telegram hisobi: yangi hisob ulansa, eskisi uziladi va eski chatga "Kabinetingiz boshqa Telegram akkauntga ulandi..." xabari boradi. Xodim a'zo profilidan ulanishni ko'rishi va uzishi mumkin (Telegram id ko'rinmaydi; jurnalda `TG_UNLINKED`).
 - Jurnalda `TG_LINKED` / `TG_UNLINKED` yoziladi (a'zo ismi bilan, telefon raqamsiz). Noto'g'ri urinishlar `TG_LINK_FAILED` (hech qanday shaxsiy ma'lumotsiz).
-- Zaxiradan tiklash (restore) barcha akkauntlarni almashtiradi, shuning uchun Telegram bog'lanishlari ham o'chadi: klientlar qayta kirishi kerak.
+- Zaxiradan tiklash (restore) akkauntlarni almashtiradi, lekin zaxirada ham bor a'zolarning Telegram bog'lanishlari va Face ID ma'lumoti saqlanadi; zaxirada yo'q a'zolarniki o'chadi. Barcha sessiyalar tugaydi (hamma qayta kiradi).
 
 ## 12. Xavfsizlik
 
-- Mini App kirishi Telegramning imzolangan `initData` ma'lumoti bilan (sarlavha `X-Telegram-Init-Data`): server HMAC-SHA256 ni bot tokeni bilan tekshiradi, 24 soatdan eskisini rad etadi. Tokensiz yoki soxta ma'lumot ishlamaydi.
+- Mini App kirishi Telegramning imzolangan `initData` ma'lumoti bilan (sarlavha `X-Telegram-Init-Data`): server HMAC-SHA256 ni bot tokeni bilan tekshiradi, 2 soatdan eskisini rad etadi (Mini App uzoq ochiq turib qolsa, qayta ochish kerak). Tokensiz yoki soxta ma'lumot ishlamaydi.
 - initData faqat **a'zo** akkaunti sifatida ishlaydi (o'z profili va reyting). Admin yoki ega sifatida hech qachon.
 - Parolni tekshirish oddiy kirish bilan bir xil (PBKDF2), bir xil cheklov (5 xato - 30 soniya) va bir xil xabar ("Wrong username or password."): telefon raqam bazada borligi bilinmaydi.
 - Saytni `web.telegram.org` ramkasida ochishga faqat `/?tg=1` sahifasi uchun ruxsat beriladi (CSP `frame-ancestors`), qolgan sahifa va API faqat o'z saytida.
 - Telegram'ning rasmiy `telegram-web-app.js` fayli yuklanmaydi: sahifa skriptlari faqat o'z saytidan (`script-src 'self'`). Mini App uchun kerakli kichik qismi `client/src/tg.js` da yozilgan.
+
+## 13. Haftalik shifrlangan zaxira (kanalga)
+
+Cron (`POST /api/cron/run`) har hafta bir marta, **dushanbadan boshlab** (cron dushanbada o'tkazib yuborilsa, shu hafta ichida qolgan kunda), yopiq kanalga zaxira faylini yuboradi: `bek-sport-zaxira-YYYY-MM-DD.bsgb`. Hafta uchun bitta fayl: `report_log` da `backup` / dushanba sanasi.
+
+**Nima ichida:** barcha asosiy jadvallar (Sozlamalardagi zaxira bilan bir xil JSON) + `faces` (Face ID descriptorlari). Gzip qilinadi, so'ng **AES-256-GCM** bilan shifrlanadi. Kalit `BACKUP_KEY` dan scrypt orqali, har fayl uchun yangi tasodifiy salt va iv. Format: `BSGB1` + salt(16) + iv(12) + tag(16) + shifrlangan matn. Parol hashlari ham ichida, shuning uchun fayl kalitsiz ochilmaydi.
+
+**Sozlash (bir marta):** Render → Environment → `BACKUP_KEY` = kamida 16 belgili uzun tasodifiy parol (masalan, parol menejeri bilan yaratilgan). **Bu kalitni boshqa joyda ham saqlang** (parol menejeri): kalit yo'qolsa, zaxiralarni hech kim ocha olmaydi. Kalitni almashtirsangiz, eski fayllar eski kalit bilan ochiladi.
+
+**Cron javobida** `backup`:
+- `{ period, result: "sent" }` yuborildi;
+- `{ reason: "no_key" }` `BACKUP_KEY` yo'q yoki 16 belgidan qisqa: **hech narsa yuborilmaydi** (ochiq zaxira hech qachon ketmaydi);
+- `{ reason: "too_big" }` fayl 49 MB dan katta (Telegram bot limiti 50 MB): yuborilmaydi, har cron'da qayta uriniladi. Bunda zaxirani Sozlamalardan qo'lda yuklab oling;
+- `{ reason: "already_done" }` bu hafta allaqachon yuborilgan;
+- `{ result: "failed" }` Telegram xatosi, keyingi cron qayta urinadi.
+
+### Tiklash (restore)
+
+1. Kanaldan kerakli `.bsgb` faylni kompyuterga yuklab oling.
+2. `server/` papkasida (Node 22+):
+   ```
+   BACKUP_KEY="kalit" node scripts/decrypt-backup.mjs ~/Downloads/bek-sport-zaxira-2026-10-05.bsgb
+   ```
+   `BACKUP_KEY` berilmasa, skript so'raydi (yozilganda ko'rinmaydi). Natija: shu papkada `.json` fayl. Noto'g'ri kalit yoki buzilgan fayl: "Wrong key, or the file is damaged."
+3. Ega akkaunti bilan: Sozlamalar → Zaxira → **Tiklash** va shu `.json` faylni tanlang. Bu asosiy jadvallarni almashtiradi, hamma qayta kiradi. Fayldagi Face ID ma'lumoti hozir Face ID'si yo'q a'zolar uchun qaytariladi (mavjudi ustiga yozilmaydi).
+4. JSON faylni darhol o'chiring: unda barcha ma'lumot va parol hashlari ochiq turadi. Repoga qo'ymang.
+
+Bo'sh (yangi) bazaga tiklash: avval serverni ishga tushiring (birinchi admin yaratiladi, `OWNER_USERNAME`/`OWNER_PASSWORD` bilan ega), ega bilan kiring, keyin yuqoridagidek tiklang.
+
+## 14. Kirish urinishlari va jurnal
+
+- Mavjud bo'lmagan loginga noto'g'ri urinish jurnalga yozilmaydi: `login_failures` jadvaliga faqat tuzlangan hash (manzil va nom) tushadi, 30 kundan keyin cron o'chiradi (`pruned` javobda).
+- Mavjud akkaunt uchun jurnalda 10 daqiqada bitta qator: `Username: bek (3 attempts)`. Ega nomi bilan bog'liq urinishlar adminlarga ko'rinmaydi.
+- Qo'shimcha: `LOGIN_LOG_SALT` (ixtiyoriy) hashlar tuzi; berilmasa `CRON_SECRET` ishlatiladi.

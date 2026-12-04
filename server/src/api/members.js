@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { checkIdParam } from '../http.js';
+import { HttpError, checkIdParam } from '../http.js';
 import { call } from './call.js';
 import { requireStaff, requireUser } from '../auth/middleware.js';
 import { deniedReason, recordDenied } from './denied.js';
-import { notifyCheckIn, notifyDenied } from '../tg/store.js';
+import { linkStatusOfClient, notifyCheckIn, notifyDenied, unlinkClient } from '../tg/store.js';
+import { audit } from '../audit.js';
 import { query } from '../db.js';
 import { endAccess } from '../auth/sessions.js';
 
@@ -135,5 +136,21 @@ membersRouter.get('/:id/login', requireStaff, async (req, res) => {
 membersRouter.post('/:id/login/password', requireStaff, async (req, res) => {
   await call(req, (G) => G.resetMemberPassword(req.params.id, (req.body || {}).password));
   await endMemberAccess(req.params.id);
+  res.json({ ok: true });
+});
+
+/* ---------- the member's Telegram link, for staff (the Telegram user id and name are never sent) ---------- */
+async function clientName(id) {
+  const r = await query('SELECT name FROM clients WHERE id = $1', [id]);
+  if (!r.rowCount) throw new HttpError(404, 'Member not found.');
+  return r.rows[0].name;
+}
+membersRouter.get('/:id/telegram', requireStaff, async (req, res) => {
+  await clientName(req.params.id);
+  res.json(await linkStatusOfClient(req.params.id));
+});
+membersRouter.delete('/:id/telegram', requireStaff, async (req, res) => {
+  const name = await clientName(req.params.id);
+  if (await unlinkClient(req.params.id)) await audit('TG_UNLINKED', name, req.user.id);
   res.json({ ok: true });
 });

@@ -4,7 +4,7 @@
    Pure: no I/O. Returns { user, authDate } or null. Nothing here trusts a user id that is not covered by the hash. */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-export const MAX_AGE_SEC = 24 * 3600;
+export const MAX_AGE_SEC = 2 * 3600;   /* a Mini App session opens a fresh initData each time; two hours is plenty and shortens the life of a leaked one */
 
 export function verifyInitData(raw, botToken, { now = Date.now(), maxAgeSec = MAX_AGE_SEC } = {}) {
   if (typeof raw !== 'string' || !raw || raw.length > 8192 || !botToken) return null;

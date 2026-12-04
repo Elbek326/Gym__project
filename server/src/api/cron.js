@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { HttpError } from '../http.js';
 import { runDue } from '../reports/service.js';
 import { runReminders } from '../tg/store.js';
+import { pruneLoginFailures } from '../auth/failures.js';
 
 /* POST /api/cron/run: the outside scheduler (cron-job.org) calls this once a day. Authorised ONLY by the header
    "Authorization: Bearer <CRON_SECRET>" (no cookie, no session), which is why it is mounted before the JSON-only
@@ -26,6 +27,9 @@ cronRouter.post('/run', async (req, res) => {
   try { report = await runDue(); } catch (e) { failure = e; }
   let reminders;
   try { reminders = await runReminders(); } catch (e) { reminders = { error: 'failed' }; console.error('Reminders failed:', e && e.name); }
+  /* housekeeping: failed sign-ins of unknown usernames older than 30 days */
+  let pruned = null;
+  try { pruned = await pruneLoginFailures(); } catch (e) { console.error('Pruning login failures failed:', e && e.name); }
   if (failure) throw failure;
-  res.json({ ...report, reminders });
+  res.json({ ...report, reminders, pruned });
 });

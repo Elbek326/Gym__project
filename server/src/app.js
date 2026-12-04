@@ -18,6 +18,8 @@ import { dailyRouter } from './api/daily.js';
 import { cronRouter } from './api/cron.js';
 import { telegramRouter } from './api/telegram.js';
 import { tgMemberRouter, webhookRouter } from './api/tgbot.js';
+import { requestLog, version } from './obs.js';
+import { precompressed } from './precompressed.js';
 
 /* Telegram Web (web.telegram.org) shows a Mini App in an iframe, which helmet's default `frame-ancestors 'self'` and
    X-Frame-Options: SAMEORIGIN forbid. Only the HTML of the Mini App address (?tg=1) is opened up, and only to Telegram's
@@ -37,6 +39,7 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);   /* behind the host's proxy, req.ip is the real client IP (see config.js) */
+  app.use(requestLog());   /* a line for every 5xx and every slow request, nothing else (src/obs.js) */
   /* helmet's default CSP, with two additions that Face ID needs (OpenCV, opencv.js):
      'wasm-unsafe-eval' lets the browser compile its WebAssembly, and 'unsafe-eval' lets its Emscripten bindings build
      functions with new Function(). Inline and foreign scripts stay blocked ('self' only, script-src-attr 'none').
@@ -50,6 +53,10 @@ export function createApp() {
   } } }));
   /* API answers carry personal data and change at any moment: no browser, proxy or Cloudflare may keep a copy */
   app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
+  /* keep-alive ping for an outside scheduler (cron-job.org) that stops a free Render instance from going to sleep during
+     gym hours. It answers with no database access and no session lookup, so a ping never wakes the Neon database and costs
+     nothing; /api/health below does touch the database. Mounted before loadUser for exactly that reason. */
+  app.get('/api/ping', (req, res) => res.json({ ok: true }));
   /* secret-authenticated (not cookie-authenticated), may send an empty body: so before the JSON-only CSRF guard */
   app.use('/api/cron', cronRouter);
   /* the Telegram bot's webhook: authorised by its own secret header, reads its own JSON body */
@@ -73,13 +80,13 @@ export function createApp() {
   app.use('/api/telegram', tgMemberRouter);   /* /link, /unlink: a member in the Mini App (initData), before the owner-only router */
   app.use('/api/telegram', telegramRouter);
 
-  /* liveness and database check */
+  /* liveness and database check; `version` is the first 7 characters of the deployed commit (Render) or 'dev' */
   app.get('/api/health', async (req, res) => {
     try {
       const r = await query('SELECT 1 AS ok');
-      res.json({ ok: true, db: r.rows[0].ok === 1 });
+      res.json({ ok: true, db: r.rows[0].ok === 1, version: version() });
     } catch (err) {
-      res.status(503).json({ ok: false, db: false, error: 'database unavailable' });
+      res.status(503).json({ ok: false, db: false, version: version(), error: 'database unavailable' });
     }
   });
 
@@ -90,7 +97,8 @@ export function createApp() {
      and with it a changed Content-Security-Policy header, reaches the browser at once instead of a cached copy's old one. */
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
   if (existsSync(path.join(dist, 'index.html'))) {
-    app.use('/assets', express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }));
+    /* assets: a pre-compressed .br / .gz next to the file is sent when the browser accepts it (src/precompressed.js), else the plain file */
+    app.use('/assets', precompressed(path.join(dist, 'assets')), express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }));
     /* the face models never change under one file name, and the client asks for models/<file>?v=<hash of the pinned file>,
        so a new model is a new URL: a year-long cache is safe and the models are downloaded once per device */
     app.use('/models', express.static(path.join(dist, 'models'), { immutable: true, maxAge: '1y' }));

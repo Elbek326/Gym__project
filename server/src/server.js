@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { closePool } from './db.js';
 import { warm } from './core.js';
 import { runMigrations } from './migrate.js';
+import { installProcessHandlers } from './obs.js';
 import { applyEnvAdmin, applyEnvOwner, ensureFirstAdmin, revertAutoOwner } from './seed.js';
 
 /* on every start: bring the database schema up to date, create the first admin on a brand-new database, and apply the
@@ -36,6 +37,8 @@ async function start() {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
+
+installProcessHandlers();
 
 start().catch((err) => {
   console.error('Server could not start:', err.message);

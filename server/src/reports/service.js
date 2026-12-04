@@ -5,6 +5,7 @@ import { run } from '../core.js';
 import { query } from '../db.js';
 import { deniedOn } from '../api/denied.js';
 import * as tg from '../telegram.js';
+import { runBackup } from './backup.js';
 import {
   buildClients, buildDaily, buildWeekly, clientsFileName, clientsText, clientsWorkbook, dailyFileName, dailyText, dailyWorkbook,
   lastFullWeek, weeklyFileName, weeklyText, weeklyWorkbook
@@ -89,7 +90,9 @@ export async function runDue() {
   for (const d of plan.days) out.daily[(await once('daily', d, () => postDaily(d))) + ''].push(d);
   if (plan.week) out.weekly = { period: plan.week.key, result: await once('weekly', plan.week.key, () => postWeekly(plan.week.from, plan.week.to)) };
   if (plan.clients) out.clients = { period: plan.clients.key, result: await once('clients', plan.clients.key, () => postClients()) };
-  out.ok = !out.daily.failed.length && (!out.weekly || out.weekly.result !== 'failed') && (!out.clients || out.clients.result !== 'failed');
+  /* the weekly encrypted backup (own try: a backup problem never stops the reports above, and the other way round) */
+  try { out.backup = await runBackup({ today, claim, finish }); } catch (e) { out.backup = { result: 'failed' }; console.error('Backup failed:', tg.scrub(e && e.message)); }
+  out.ok = !out.daily.failed.length && (!out.weekly || out.weekly.result !== 'failed') && (!out.clients || out.clients.result !== 'failed') && out.backup.result !== 'failed';
   return out;
 }
 
@@ -117,8 +120,8 @@ export async function sendNow(what, date) {
 /* last sent daily and weekly report, for the status card (no ids, no secrets) */
 export async function lastSent() {
   const r = await query(`SELECT DISTINCT ON (k) k, period, sent_at FROM (
-      SELECT CASE WHEN kind LIKE '%daily' THEN 'daily' WHEN kind LIKE '%weekly' THEN 'weekly' ELSE 'clients' END AS k, period, sent_at
+      SELECT CASE WHEN kind LIKE '%daily' THEN 'daily' WHEN kind LIKE '%weekly' THEN 'weekly' WHEN kind = 'backup' THEN 'backup' ELSE 'clients' END AS k, period, sent_at
         FROM report_log WHERE status = 'sent') x ORDER BY k, sent_at DESC`);
   const by = Object.fromEntries(r.rows.map((x) => [x.k, { period: x.period, at: x.sent_at }]));
-  return { daily: by.daily || null, weekly: by.weekly || null, clients: by.clients || null };
+  return { daily: by.daily || null, weekly: by.weekly || null, clients: by.clients || null, backup: by.backup || null };
 }

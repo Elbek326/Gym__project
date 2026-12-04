@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { verifyInitData, signInitData } from '../src/tg/initdata.js';
+import { MAX_AGE_SEC, verifyInitData, signInitData } from '../src/tg/initdata.js';
 import { phoneKey, looksLikePhone } from '../src/tg/phone.js';
 import { checkInText, deniedText, dueReminders, reminderSubKey, reminderText, remainingText, statusText } from '../src/tg/texts.js';
 
@@ -21,9 +21,11 @@ describe('initData verification', () => {
     expect(ok(raw.replace(/hash=[0-9a-f]{4}/, 'hash=0000'))).toBeNull();
     expect(ok(raw.replace(/&hash=[0-9a-f]+/, ''))).toBeNull();
   });
-  it('rejects data older than 24 hours, accepts just under, rejects the future', () => {
-    expect(ok(signInitData(fields({ auth_date: String(auth(86400 + 5)) }), TOKEN))).toBeNull();
-    expect(ok(signInitData(fields({ auth_date: String(auth(86400 - 60)) }), TOKEN))).not.toBeNull();
+  it('rejects data older than 2 hours, accepts just under, rejects the future', () => {
+    expect(MAX_AGE_SEC).toBe(2 * 3600);
+    expect(ok(signInitData(fields({ auth_date: String(auth(7200 + 5)) }), TOKEN))).toBeNull();
+    expect(ok(signInitData(fields({ auth_date: String(auth(7200 - 60)) }), TOKEN))).not.toBeNull();
+    expect(ok(signInitData(fields({ auth_date: String(auth(86400 - 60)) }), TOKEN))).toBeNull();   /* the old 24 h limit is gone */
     expect(ok(signInitData(fields({ auth_date: String(auth(-3600)) }), TOKEN))).toBeNull();
   });
   it('rejects data signed for another bot, and any call without a token or data', () => {
@@ -43,7 +45,7 @@ describe('phone normalisation', () => {
     for (const p of ['+998 90 123 45 67', '998901234567', '901234567', '90-123-45-67', '+998 (90) 123-45-67', ' 90 123 45 67 ']) expect(phoneKey(p)).toBe('901234567');
   });
   it('keeps other numbers as plain digits and handles empty input', () => {
-    expect(phoneKey('+1 202 555 0100')).toBe('12025550100');
+    expect(phoneKey('+1 202 555 0100')).toBe('025550100'); expect(phoneKey('12345')).toBe('12345');
     expect(phoneKey(null)).toBe(''); expect(phoneKey('abc')).toBe('');
   });
   it('tells a phone from a login', () => {

@@ -12,7 +12,7 @@ describe('GET /api/health', () => {
   it.runIf(hasDb)('reports the database as reachable', async () => {
     const res = await request(createApp()).get('/api/health');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, db: true });
+    expect(res.body).toEqual({ ok: true, db: true, version: 'dev' });
   });
 
   it('answers unknown API routes with JSON 404', async () => {

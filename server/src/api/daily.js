@@ -4,6 +4,9 @@ import { requireStaff } from '../auth/middleware.js';
 import { HttpError } from '../http.js';
 import { deniedOn } from './denied.js';
 import { dayStats } from '../reports/daystats.js';
+import GYM from '../../../client/src/core/gym.js';
+import { notModified } from '../etag.js';
+import { deniedRev } from './denied.js';
 
 /* "Today's arrivals": members who checked in on a day, and day-pass guests (people who pay for one visit without
    being members). A day pass is an ordinary income row with category 'day pass'; the guest's name and phone are
@@ -20,6 +23,9 @@ function brief(c) { return c ? { id: c.id, name: c.name, image: c.image || null 
 
 /* GET /api/daily?date=YYYY-MM-DD (default today), newest first */
 dailyRouter.get('/', async (req, res) => {
+  /* the body depends on: the core's data (rev), the denied arrivals (deniedRev, kept in SQL), today (plan states change at
+     midnight), the day asked for, and who asks (an owner's name is hidden from admins) */
+  if (notModified(req, res, ['daily', GYM.rev(), deniedRev(), GYM.now().date, String(req.query.date || ''), req.user.id, req.user.role].join('|'))) return;
   const out = await call(req, (G) => {
     G.requireStaff();
     const date = day(G, req.query.date);

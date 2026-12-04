@@ -3,6 +3,7 @@ import GYM from '../../../client/src/core/gym.js';
 import { query } from '../db.js';
 import { config } from '../config.js';
 import { audit } from '../audit.js';
+import { recordAccountFailureAudit, recordUnknownFailure } from './failures.js';
 import { refreshRecord } from '../core.js';
 import { HttpError } from '../http.js';
 import { COOKIE, cookieOptions, createSession, destroySession, destroyOtherSessions } from './sessions.js';
@@ -34,15 +35,16 @@ authRouter.post('/login', async (req, res) => {
   if (!u || !ok) {
     recordFailure(ip, username);
     recordAccountFailure(account);
-    /* people type their password into the username box: text that is not an existing account is never stored */
-    await audit('LOGIN_FAILED', 'Username: ' + (u ? u.username : '(unknown)'));
+    /* people type their password into the username box: text that is not an existing account is never stored as text,
+       and neither of the two records can grow without limit (src/auth/failures.js) */
+    if (u) await recordAccountFailureAudit(u.id, u.username); else await recordUnknownFailure(ip, username);
     throw new HttpError(401, 'Wrong username or password.');
   }
   recordSuccess(ip, username);
   recordAccountSuccess(account);
   const block = await signInBlock(u);
   if (block) {
-    await audit('LOGIN_FAILED', 'Username: ' + u.username);
+    await recordAccountFailureAudit(u.id, u.username);
     throw new HttpError(403, block);
   }
   const token = await createSession(u.id);

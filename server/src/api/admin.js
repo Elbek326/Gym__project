@@ -3,6 +3,7 @@ import { checkIdParam } from '../http.js';
 import { call } from './call.js';
 import { requireAdmin, requireOwner } from '../auth/middleware.js';
 import { COOKIE, endAccess } from '../auth/sessions.js';
+import { query } from '../db.js';
 
 /* admin and owner: staff accounts, sample data. Backup and restore: owner only. */
 export const adminRouter = checkIdParam(Router());
@@ -42,13 +43,39 @@ adminRouter.get('/backup', requireOwner, async (req, res) => {
   res.type('application/json').send(b.text);
 });
 
-/* replaces EVERYTHING with the backup's contents. Every session ends (sessions belong to the old users),
-   so everybody, including the caller, signs in again. The 50 MB body parser sits here, after requireOwner (app.js skips this path), so an unsigned request is refused before any of its body is read. Body: { text: "<backup file contents>" } */
+/* replaces the core tables with the backup's contents (see core.js replaceAll). Every session ends (sessions belong to the old
+   users), so everybody, including the caller, signs in again. Faces and Telegram links of members that are still there
+   are kept; those of members that are gone are removed with them. Weekly backups from Telegram also carry the faces: a face
+   in the file is added for a member who has none now (an existing one is never overwritten, it may be newer).
+   The 50 MB body parser sits here, after requireOwner (app.js skips this path), so an unsigned request is refused before any of its body is read. Body: { text: "<backup file contents>" } */
 adminRouter.post('/backup/restore', requireOwner, json({ limit: '50mb' }), async (req, res) => {
-  await call(req, (G) => G.restoreBackup(String((req.body || {}).text || '')));
+  const text = String((req.body || {}).text || '');
+  await call(req, (G) => {
+    const r = G.restoreBackup(text);
+    G.audit('BACKUP_RESTORED', 'Backup restored');   /* written in the same save as the restore */
+    return r;
+  });
+  await restoreFaces(text);
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true, signedOut: true });
 });
+
+/* faces from a backup file made by the weekly job; never throws (the core restore has already succeeded) */
+async function restoreFaces(text) {
+  try {
+    const faces = JSON.parse(text).faces;
+    if (!Array.isArray(faces) || !faces.length) return;
+    const rows = faces.filter((f) => f && typeof f.client === 'string' && Array.isArray(f.descriptors) && f.model === 'sface');
+    for (let i = 0; i < rows.length; i += 200) {
+      await query(`INSERT INTO faces (client, descriptors, learned, consent_at, created_by, model, updated_at, learned_at)
+                   SELECT r.client, r.descriptors, COALESCE(r.learned, '[]'::jsonb), r.consent_at, COALESCE(r.created_by, ''), r.model,
+                          COALESCE(r.updated_at, now()), r.learned_at
+                     FROM jsonb_to_recordset($1::jsonb) AS r(client text, descriptors jsonb, learned jsonb, consent_at timestamp, created_by text, model text, updated_at timestamptz, learned_at timestamptz)
+                    WHERE r.consent_at IS NOT NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = r.client)
+                   ON CONFLICT (client) DO NOTHING`, [JSON.stringify(rows.slice(i, i + 200))]);
+    }
+  } catch (e) { console.error('Restoring faces failed:', e.message); }
+}
 
 adminRouter.post('/sample', async (req, res) => {
   res.status(201).json({ members: await call(req, (G) => G.loadSample()) });

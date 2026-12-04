@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gym_test          # the server tests refuse any database not named gym_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gym_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # server/vitest.config.js reads TEST_DATABASE_URL; server/test/global-setup.js needs DATABASE_URL to end in /gym_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gym_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gym_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npm ci
+        working-directory: server
+      - name: Client tests
+        run: npm test
+        working-directory: client
+      # the build downloads ~39 MB of face models (fetch-models.mjs, checked by SHA-256): keep them between runs
+      - name: Cache face models
+        uses: actions/cache@v4
+        with:
+          path: client/public/models
+          key: face-models-${{ hashFiles('client/src/face/modelHashes.js') }}
+      - name: Client build
+        run: npm run build
+        working-directory: client
+      - name: Server tests
+        run: npm test
+        working-directory: server

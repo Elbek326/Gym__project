@@ -215,9 +215,9 @@ describe.runIf(hasDb)('wave 1: server hardening', () => {
     await login('my secret passw0rd typed here', 'x');
     await login('ADMIN', 'wrong-pass');
     const rows = (await query(`SELECT detail FROM audit WHERE action = 'LOGIN_FAILED' ORDER BY created_at, id`)).rows.map((r) => r.detail);
-    expect(rows).toContain('Username: (unknown)');
-    expect(rows).toContain('Username: admin');
+    expect(rows.join('|')).toContain('Username: admin');
     expect(rows.join('|')).not.toContain('secret');
+    expect(rows.join('|')).not.toContain('(unknown)');   /* an unknown name is not in the audit log at all (S3) */
   });
 
   /* ---------- S4 ---------- */

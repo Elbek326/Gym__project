@@ -7,7 +7,7 @@ import { HttpError } from '../http.js';
 import { publicUser, requireUser, signInBlock } from '../auth/middleware.js';
 import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from '../auth/lockout.js';
 import { looksLikePhone, phoneKey } from '../tg/phone.js';
-import { clientNameOfUser, linkOf, removeLink, saveLink } from '../tg/store.js';
+import { clientNameOfUser, linkOf, notifyReplaced, removeLink, saveLink } from '../tg/store.js';
 import { handleUpdate, publicBase } from '../tg/bot.js';
 
 /* ---------- POST /api/telegram/webhook: Telegram calls this ----------
@@ -77,8 +77,9 @@ tgMemberRouter.post('/link', async (req, res) => {
 
   const old = await linkOf(tgUser.id);
   if (old && old.user_id !== found.id) await audit('TG_UNLINKED', await clientNameOfUser(old.user_id), old.user_id);
-  await saveLink(tgUser.id, found.id, tgUser.id);   /* a private chat has the same number as the user */
+  const replaced = await saveLink(tgUser.id, found.id, tgUser.id);   /* a private chat has the same number as the user */
   await audit('TG_LINKED', await clientNameOfUser(found.id), found.id);
+  if (replaced.length) await notifyReplaced(replaced);   /* the member's earlier Telegram account is told it lost the cabinet */
   res.json({ user: publicUser(found) });
 });
 

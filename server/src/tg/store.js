@@ -1,7 +1,7 @@
 /* Telegram links, the initData sign-in, and everything the bot sends to a member.
    Sending is best effort: every function here catches its own errors, so a Telegram outage can never fail a
    check-in or a cron run. Logs carry no personal data (no names, phones or message texts). */
-import { query } from '../db.js';
+import { query, tx } from '../db.js';
 import { run } from '../core.js';
 import * as tg from '../telegram.js';
 import { verifyInitData } from './initdata.js';
@@ -31,10 +31,36 @@ export async function linkOf(tgUserId) {
                            FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.tg_user_id = $1`, [tgUserId]);
   return r.rows[0] || null;
 }
+/* One Telegram account per member account (UNIQUE(user_id), migration 011): linking replaces whatever link the member
+   account had to ANOTHER Telegram account. Returns the replaced links ({ tg_user_id, chat_id }), so the caller can tell
+   those chats; [] when nothing was replaced. */
 export async function saveLink(tgUserId, userId, chatId) {
-  await query(`INSERT INTO tg_links (tg_user_id, user_id, chat_id, active) VALUES ($1, $2, $3, true)
-               ON CONFLICT (tg_user_id) DO UPDATE SET user_id = $2, chat_id = $3, active = true, linked_at = now()`, [tgUserId, userId, chatId]);
+  return tx(async (db) => {
+    const gone = await db.query('DELETE FROM tg_links WHERE user_id = $1 AND tg_user_id <> $2 RETURNING tg_user_id, chat_id', [userId, tgUserId]);
+    await db.query(`INSERT INTO tg_links (tg_user_id, user_id, chat_id, active) VALUES ($1, $2, $3, true)
+                    ON CONFLICT (tg_user_id) DO UPDATE SET user_id = $2, chat_id = $3, active = true, linked_at = now()`, [tgUserId, userId, chatId]);
+    return gone.rows;
+  });
 }
+
+/* tells the Telegram account that lost its link (best effort, never throws) */
+export async function notifyReplaced(links) {
+  await Promise.all(links.map((l) => safeSend(l, REPLACED_TEXT)));
+}
+const REPLACED_TEXT = "Kabinetingiz boshqa Telegram akkauntga ulandi. Bu siz bo'lmasangiz, administratorga murojaat qiling.";
+
+/* what staff see about a member's Telegram link: never the Telegram user id or name */
+export async function linkStatusOfClient(clientId) {
+  const r = await query(`SELECT l.linked_at, l.active FROM tg_links l JOIN users u ON u.id = l.user_id
+                          WHERE u.client = $1 AND u.role = 'member' LIMIT 1`, [clientId]);
+  return r.rows[0] ? { linked: true, linked_at: r.rows[0].linked_at.toISOString(), active: r.rows[0].active } : { linked: false, linked_at: null, active: false };
+}
+/* staff unlink: true when there was a link */
+export async function unlinkClient(clientId) {
+  const r = await query(`DELETE FROM tg_links WHERE user_id IN (SELECT id FROM users WHERE client = $1 AND role = 'member') RETURNING 1`, [clientId]);
+  return r.rowCount > 0;
+}
+
 export async function removeLink(tgUserId) {
   const r = await query('DELETE FROM tg_links WHERE tg_user_id = $1 RETURNING user_id', [tgUserId]);
   return r.rows[0] ? r.rows[0].user_id : null;

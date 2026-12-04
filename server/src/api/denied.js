@@ -16,6 +16,11 @@ export function deniedReason(message) {
   return hit ? hit[1] : null;
 }
 
+/* the denied arrivals live in SQL, not in the core, so the core's change counter does not move when one is added or the
+   list changes: this counter does (it is part of the /api/daily version, see etag.js). Per process, like the core's. */
+let rev = 0;
+export const deniedRev = () => rev;
+
 /* one row per member per day: standing in front of the camera for a minute is still one arrival */
 export async function recordDenied(clientId, reason, message) {
   const n = GYM.now();
@@ -23,6 +28,7 @@ export async function recordDenied(clientId, reason, message) {
                SELECT $1, $2, $3, $4, $5, $6, $7 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2)
                ON CONFLICT (client, d) DO NOTHING`,
     [GYM.uid(), clientId, n.date, n.time, reason, String(message).slice(0, 300), n.iso]);
+  if (r.rowCount) rev++;
   return r.rowCount > 0;   /* true only for the first refusal of the day */
 }
 

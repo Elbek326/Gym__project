@@ -89,17 +89,43 @@ async function upsert(db, t, rec) {
                   ON CONFLICT (id) DO UPDATE SET ${sets}`, values(t, rec));
 }
 
+/* many rows of one table in one statement (a restore: a year of visits is thousands of rows). The rows travel as one JSON
+   array and PostgreSQL turns them into typed columns itself (json_populate_recordset), so no per-row round trip.
+   `values()` has already given every NOT NULL column its default, as the single-row path does. */
+const BATCH = 500;
+async function upsertMany(db, t, recs) {
+  const cols = COLUMNS[t];
+  const sets = cols.slice(1).map((c) => `${q(c)} = EXCLUDED.${q(c)}`).join(', ');
+  const sql = `INSERT INTO ${q(t)} (${cols.map(q).join(', ')})
+               SELECT ${cols.map(q).join(', ')} FROM json_populate_recordset(NULL::${q(t)}, $1::json)
+               ON CONFLICT (id) DO UPDATE SET ${sets}`;
+  for (let i = 0; i < recs.length; i += BATCH) {
+    const rows = recs.slice(i, i + BATCH).map((rec) => Object.fromEntries(values(t, rec).map((v, k) => [cols[k], v])));
+    await db.query(sql, [JSON.stringify(rows)]);
+  }
+}
+
+/* A backup restore replaces the CORE tables only. It does not TRUNCATE ... CASCADE, which would also empty everything
+   that hangs off them (faces, denied arrivals, Telegram links...).
+   - subs, products, visits, txns... (nothing outside the core points at them): emptied and written again.
+   - clients and users: only the rows that are not in the new state are deleted, the rest are updated in place. So a
+     member or account that exists in both keeps its faces and Telegram links, and the database itself removes those of
+     the members and accounts that are gone (ON DELETE CASCADE).
+   - sessions: all end; they belonged to the old accounts and everyone signs in again. */
+async function replaceAll(db) {
+  const S = GYM.S();
+  const leaves = ORDER.filter((t) => t !== 'clients' && t !== 'users');   /* parents first */
+  await db.query('DELETE FROM sessions');
+  for (const t of [...leaves].reverse()) await db.query(`DELETE FROM ${q(t)}`);
+  for (const t of ['users', 'clients']) await db.query(`DELETE FROM ${q(t)} WHERE id <> ALL($1::text[])`, [Object.keys(S[t])]);
+  for (const t of ORDER) await upsertMany(db, t, Object.values(S[t]));
+}
+
 /* writes one call's changes, all or nothing */
 async function persist(ops) {
   if (!ops.length) return;
   await tx(async (db) => {
-    if (ops.some((o) => o[0] === 'all')) {
-      /* a backup restore replaces everything: empty the tables and write the new state */
-      await db.query(`TRUNCATE ${ORDER.map(q).join(', ')} CASCADE`);
-      const S = GYM.S();
-      for (const t of ORDER) for (const rec of Object.values(S[t])) await upsert(db, t, rec);
-      return;
-    }
+    if (ops.some((o) => o[0] === 'all')) return replaceAll(db);
     for (const [kind, t, rec] of ops) {
       if (kind === 'put') await upsert(db, t, rec);
       else await db.query(`DELETE FROM ${q(t)} WHERE id = $1`, [rec.id]);
@@ -117,11 +143,11 @@ export function run(userId, fn) {
     GYM.setSessionUser(userId);
     try {
       const out = await fn(GYM);
-      const cascades = pending.some((o) => o[0] === 'del' && CASCADING.has(o[1]));
+      const cascades = pending.some((o) => o[0] === 'all' || (o[0] === 'del' && CASCADING.has(o[1])));
       await persist(pending);
       /* the database also removed rows that point to a deleted member, plan or user (ON DELETE CASCADE / SET NULL)
-         that the core did not delete itself (e.g. a real visit of a sample member): read the tables back so the
-         in-memory copy matches the database again */
+         that the core did not delete itself (e.g. a real visit of a sample member), and a restore leaves the database's own normalised state: read the tables
+         back so the in-memory copy matches the database again */
       if (cascades) await reload();
       return out;
     } catch (err) {
