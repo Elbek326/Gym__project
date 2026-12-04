@@ -230,7 +230,7 @@ async function runQuick() {
   var q = $('#qci-q').value.trim(), host = $('#qci-list'), my = ++quickSeq;
   if (!q || !session.user || !G.isStaff(session.user)) { host.innerHTML = ''; return; }
   var d;
-  try { d = await api.get('/api/members' + qs({ q: q })); } catch (e) { if (my === quickSeq) host.innerHTML = ''; return; }
+  try { d = await api.get('/api/members' + qs({ q: q, slim: 1 })); } catch (e) { if (my === quickSeq) host.innerHTML = ''; return; }
   if (my !== quickSeq || $('#qci-q').value.trim() !== q) return;
   var rows = d.items.slice(0, 6);
   host.innerHTML = rows.length ? rows.map(function (r) {

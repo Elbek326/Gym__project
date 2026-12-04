@@ -14,7 +14,7 @@ import { toast } from '../ui/toast.js';
 export function loadDaily() { return api.get('/api/daily' + qs({ date: ui.daily.date })); }
 
 /* why the entrance camera did not let a recognised member in (the server's `reason` codes) */
-var DENY = { frozen: 'Frozen', no_plan: 'Without a plan', finished: 'Plan ended', expired: 'Membership expired', not_training_day: 'Not a training day' };
+var DENY = { frozen: 'Frozen', no_plan: 'Without a plan', finished: 'Plan ended', expired: 'Membership expired', not_training_day: 'Not a training day', not_started: 'Plan not started' };
 export function denyText(code) { return DENY[code] || 'Not let in'; }
 
 /* "2 days left" / "5 sessions left"; a member with no plan any more shows nothing */

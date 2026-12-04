@@ -19,12 +19,12 @@ function fakeBrowser(paint) {
   vi.stubGlobal('document', { createElement: () => ({
     width: 0, height: 0,
     getContext() { var self = this; return {
-      drawImage(v, x, y, w, h) { frame.w = w; frame.h = h; },
+      drawImage() { /* the pixels come from getImageData */ },
       getImageData(x, y, w, h) { var d = new Uint8ClampedArray(w * h * 4); paint(d, w, h); return { data: d, width: w, height: h }; }
     }; }
   }) });
   vi.stubGlobal('fetch', async (url) => {
-    var buf = readFileSync(join(dir, String(url).split('/').pop()));
+    var buf = readFileSync(join(dir, String(url).split('?')[0].split('/').pop()));   /* the engine asks for <file>?v=<hash> */
     return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
   });
 }
@@ -53,6 +53,10 @@ describe.runIf(have)('OpenCV engine smoke test', () => {
   it('runs many frames in a row (Mats are freed each time)', async () => {
     for (var i = 0; i < 40; i++) await engine.detectFaces({ videoWidth: 1280, videoHeight: 720 });
   }, 60000);
+  it('accepts the watcher options (min size, one face only, skip) and still returns an empty list for a plain frame', async () => {
+    var opts = { minSize: 0.08, single: true, skip: () => false };
+    expect(await engine.detectFaces({ videoWidth: 1280, videoHeight: 720 }, opts)).toEqual([]);
+  });
   it('refuses to detect before the engine is loaded', async () => {
     vi.resetModules();
     var fresh = await import('../engine.js');

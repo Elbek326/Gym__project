@@ -16,7 +16,7 @@ import I18N from './i18n.js';
     "Bek Sport Gym: daily report": "Bek Sport Gym: kunlik hisobot", "Members came yesterday": "Kecha kelgan a'zolar", "Day passes yesterday": "Kecha bir kunliklar", "Revenue yesterday": "Kecha tushum",
     "Hour": "Soat", "Left / Amount (UZS)": "Qolgan / Summa (so'm)", "New members": "Yangi a'zolar", "Notifications": "Bildirishnomalar", "Mark all as read": "Hammasini o'qilgan deb belgilash",
     "All arrivals": "Barcha kelganlar", "No arrivals yet today": "Bugun hali hech kim kelmagan",
-    "Not let in": "Kiritilmagan", "Without a plan": "Obunasi yo'q", "Plan ended": "Mashg'ulotlari tugagan", "Membership expired": "Muddati o'tgan", "Not a training day": "Mashg'ulot kuni emas",
+    "Not let in": "Kiritilmagan", "Without a plan": "Obunasi yo'q", "Plan ended": "Mashg'ulotlari tugagan", "Membership expired": "Muddati o'tgan", "Not a training day": "Mashg'ulot kuni emas", "Plan not started": "Obuna hali boshlanmagan",
     "Left / Amount (UZS) / Reason": "Qolgan / Summa (so'm) / Sabab",
     "Camera on": "Kamera yoqish", "Camera off": "Kamera o'chirish", "Show camera": "Kamerani ko'rsatish", "Hide camera": "Kamerani yashirish",
     "Keep this tab open": "Bu oynani ochiq qoldiring", "best": "eng yaqin",
@@ -202,6 +202,7 @@ import I18N from './i18n.js';
     "No new members this month": "Bu oy yangi a'zolar yo'q", "no visit for 30+ days": "30+ kun tashrif yo'q", "Nobody is lost": "Yo'qolgan a'zo yo'q",
     "Everyone active has visited in the last 30 days.": "Barcha faol a'zolar oxirgi 30 kunda kelgan.",
     "Score = visits × 3 + months as a member × 2 + total payments ÷ 10 000. Top 50 members.": "Ball = tashriflar × 3 + a'zolik oylari × 2 + jami to'lovlar ÷ 10 000. Eng yaxshi 50 a'zo.",
+    "Score = visits × 3 + months as a member × 2. Top 50 members.": "Ball = tashriflar × 3 + a'zolik oylari × 2. Eng yaxshi 50 a'zo.",
     "Months": "Oylar", "Paid": "To'langan", "Score": "Ball", "No members to rank yet": "Reytingga a'zolar hali yo'q",
 
     /* Telegram reports (owner) */
@@ -236,7 +237,7 @@ import I18N from './i18n.js';
     "Admins only": "Faqat adminlar uchun", "Only an admin can add users, change roles or reset passwords.": "Foydalanuvchi qo'shish, rolni o'zgartirish va parolni tiklashni faqat admin qila oladi.",
     "Add user": "Foydalanuvchi qo'shish", "User added": "Foydalanuvchi qo'shildi", "User deleted": "Foydalanuvchi o'chirildi", "Delete user": "Foydalanuvchini o'chirish",
     "Role": "Rol", "Created": "Yaratilgan", "Reset password": "Parolni tiklash", "Set password": "Parolni o'rnatish", "Password reset": "Parol tiklandi", "Role changed": "Rol o'zgartirildi",
-    "At least 4 characters": "Kamida 4 ta belgi", "admin": "admin", "Admin": "Admin", "owner": "ega", "Owner": "Ega", "member": "a'zo", "Removed role": "Olib tashlangan rol",
+    "At least 8 characters": "Kamida 8 ta belgi", "At least 10 characters": "Kamida 10 ta belgi", "admin": "admin", "Admin": "Admin", "owner": "ega", "Owner": "Ega", "member": "a'zo", "Removed role": "Olib tashlangan rol",
 
     /* member accounts and the member's own view */
     "My Profile": "Mening profilim", "Member login": "A'zoning logini", "Login": "Login", "No login": "Login yo'q",
@@ -255,8 +256,8 @@ import I18N from './i18n.js';
     /* password */
     "Change your password": "Parolingizni o'zgartiring", "Current password": "Joriy parol", "New password": "Yangi parol", "Confirm new password": "Yangi parolni tasdiqlang",
     "Change password": "Parolni o'zgartirish", "Password changed": "Parol o'zgartirildi", "Current password is wrong.": "Joriy parol noto'g'ri.",
-    "The new passwords do not match.": "Yangi parollar mos kelmadi.", "New password must be at least 4 characters.": "Yangi parol kamida 4 ta belgidan iborat bo'lishi kerak.",
-    "Password must be at least 4 characters.": "Parol kamida 4 ta belgidan iborat bo'lishi kerak.",
+    "The new passwords do not match.": "Yangi parollar mos kelmadi.", "New password must be at least 10 characters.": "Yangi parol kamida 10 ta belgidan iborat bo'lishi kerak.", "New password must be at least 8 characters.": "Yangi parol kamida 8 ta belgidan iborat bo'lishi kerak.",
+    "Password must be at least 10 characters.": "Parol kamida 10 ta belgidan iborat bo'lishi kerak.", "Password must be at least 8 characters.": "Parol kamida 8 ta belgidan iborat bo'lishi kerak.",
 
     /* core error messages */
     "A product with this name already exists.": "Bunday nomli mahsulot allaqachon mavjud.", "Amount paid cannot be more than the price.": "To'langan summa narxdan oshmasligi kerak.",
@@ -315,6 +316,9 @@ import I18N from './i18n.js';
   pat(/^(.+) has no sessions left\.$/, function (m) { return m[1] + "ning mashg'ulotlari qolmagan."; });
   pat(/^(.+) has no active subscription\.$/, function (m) { return m[1] + "ning faol abonementi yo'q."; });
   pat(/^(.+) is frozen\. Unfreeze the membership first\.$/, function (m) { return m[1] + " muzlatilgan. Avval muzlatishni yeching."; });
+  pat(/^Plan starts on (\S+)\.$/, function (m) { return "Obuna " + m[1] + " dan boshlanadi."; });
+  pat(/^Starts (\S+) · (\d+) of (\d+) sessions$/, function (m) { return "Boshlanadi: " + m[1] + " · " + m[3] + " mashg'ulotdan " + m[2] + " ta"; });
+  pat(/^Starts (\S+) · (\d+) days$/, function (m) { return "Boshlanadi: " + m[1] + " · " + m[2] + " kun"; });
   pat(/^The subscription of (.+) expired on (\S+)\.$/, function (m) { return m[1] + " abonementi " + m[2] + " sanasida tugagan."; });
   pat(/^This phone number already belongs to (.+)\.$/, function (m) { return "Bu telefon raqami allaqachon " + m[1] + "ga tegishli."; });
   pat(/^(.+) checked in\. (\d+) sessions? left\.$/, function (m) { return m[1] + " kirdi. " + m[2] + " mashg'ulot qoldi."; });

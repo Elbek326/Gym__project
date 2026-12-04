@@ -22,6 +22,7 @@ export function statusChip(status, hasSub) {
 export function planText(sub) {
   if (!sub) return '<span class="muted">No subscription</span>';
   var today = G.now().date; var rem = G.subRemaining(sub, today); var st = G.subState(sub, today);
+  if (st === 'not_started') return 'Starts ' + G.fmtDate(sub.start_date) + (sub.sub_type === 'sessions' ? ' · ' + rem + ' of ' + sub.total_sessions + ' sessions' : ' · ' + rem + ' days');
   if (sub.sub_type === 'sessions') {
     var s = rem + ' of ' + sub.total_sessions + ' sessions left';
     if (st === 'expired') s += ' (expired ' + G.fmtDate(sub.end_date) + ')';

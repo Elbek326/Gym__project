@@ -237,8 +237,9 @@ export const ACT = {
       var r = await api.post('/api/telegram/discover');
       openModal({ title: 'Find channels', info: true, body: r.chats.length
         ? '<p class="small muted">Copy the id of your channel into the server setting TELEGRAM_CHANNEL_ID.</p>' + r.chats.map(function (c) {
-            return '<div class="field"><label>' + esc(c.title || c.type) + '</label><input readonly value="' + esc(c.id) + '" onfocus="this.select()"></div>'; }).join('')
-        : '<p>No channel found. Add the bot to the channel as an admin, post any message there, then try again.</p>' });
+            return '<div class="field"><label>' + esc(c.title || c.type) + '</label><input readonly value="' + esc(c.id) + '"></div>'; }).join('')
+        : '<p>No channel found. Add the bot to the channel as an admin, post any message there, then try again.</p>',
+        onOpen: function (wrap) { wrap.querySelectorAll('input[readonly]').forEach(function (i) { i.addEventListener('focus', function () { i.select(); }); }); } });
     } catch (e) { fail(e); }
   },
   tgSetup: async function () {
@@ -272,7 +273,7 @@ export const ACT = {
     var u = fromList(ui.data, el.dataset.id); if (!u) return;
     openModal({
       title: 'Reset password for ' + u.username, submit: 'Set password',
-      body: fld('New password', 'pw', { type: 'password', attrs: 'required autocomplete="new-password"', hint: 'At least 4 characters' }),
+      body: fld('New password', 'pw', { type: 'password', attrs: 'required autocomplete="new-password"', hint: u.role === 'member' ? 'At least 8 characters' : 'At least 10 characters' }),
       onSubmit: async function (fd) { await api.post('/api/admin/users/' + enc(u.id) + '/password', { password: fd.get('pw') }); toast('Password reset'); }
     });
   },
@@ -280,7 +281,7 @@ export const ACT = {
     var c = memberById(el.dataset.id);
     openModal({
       title: 'Reset password for ' + c.name, submit: 'Set password',
-      body: fld('New password', 'pw', { type: 'password', attrs: 'required autocomplete="new-password"', hint: 'At least 4 characters' }),
+      body: fld('New password', 'pw', { type: 'password', attrs: 'required autocomplete="new-password"', hint: 'At least 8 characters' }),
       onSubmit: async function (fd) { await api.post(mpath(c.id, '/login/password'), { password: fd.get('pw') }); toast('Password reset'); }
     });
   },

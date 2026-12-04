@@ -56,7 +56,7 @@ describe('hidden from admins', () => {
     signInAs('u_admin');
     expect(() => GYM.setRole('u_owner', 'admin')).toThrow('User not found.');
     expect(() => GYM.deleteUser('u_owner')).toThrow('User not found.');
-    await expect(GYM.resetPassword('u_owner', 'newpass')).rejects.toThrow('User not found.');
+    await expect(GYM.resetPassword('u_owner', 'newpass12345')).rejects.toThrow('User not found.');
     /* the same answer as for an account that does not exist */
     expect(() => GYM.setRole('nope', 'admin')).toThrow('User not found.');
     expect(GYM.S().users.u_owner.role).toBe('owner');
@@ -64,17 +64,17 @@ describe('hidden from admins', () => {
   });
   it('an admin cannot assign the owner role (add or change)', async () => {
     signInAs('u_admin');
-    await expect(GYM.addUser({ username: 'sneaky', password: 'abcd', role: 'owner' })).rejects.toThrow('Choose a valid role.');
-    const b = await GYM.addUser({ username: 'bob', password: 'abcd', role: 'admin' });
+    await expect(GYM.addUser({ username: 'sneaky', password: 'abcd123456', role: 'owner' })).rejects.toThrow('Choose a valid role.');
+    const b = await GYM.addUser({ username: 'bob', password: 'abcd123456', role: 'admin' });
     expect(() => GYM.setRole(b.id, 'owner')).toThrow('Choose a valid role.');
     expect(GYM.S().users[b.id].role).toBe('admin');
   });
   it('an owner manages everyone and can hand out owner', async () => {
-    const b = await GYM.addUser({ username: 'bob', password: 'abcd', role: 'owner' });
+    const b = await GYM.addUser({ username: 'bob', password: 'abcd123456', role: 'owner' });
     expect(GYM.S().users[b.id].role).toBe('owner');
     GYM.setRole('u_admin', 'owner');
     GYM.setRole('u_admin', 'admin');
-    await GYM.resetPassword('u_owner2', 'newpass');
+    await GYM.resetPassword('u_owner2', 'newpass12345');
     GYM.deleteUser('u_owner2');
     expect(GYM.S().users.u_owner2).toBeUndefined();
   });

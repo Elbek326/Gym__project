@@ -78,7 +78,7 @@ describe('updateClient', () => {
     const c = await mkMember('Ali');
     await expect(GYM.resetMemberPassword(c.id, 'pass1234')).rejects.toThrow('This member has no login.');
     addMemberUser(c.id, 'ali1');
-    await expect(GYM.resetMemberPassword(c.id, 'abc')).rejects.toThrow('Password must be at least 4 characters.');
+    await expect(GYM.resetMemberPassword(c.id, 'abc')).rejects.toThrow('Password must be at least 8 characters.');
     await GYM.resetMemberPassword(c.id, 'fresh1234');
     const u = await GYM.login('ali1', 'fresh1234');
     expect(u.role).toBe('member');

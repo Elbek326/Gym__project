@@ -5,7 +5,7 @@ import I18N from '../i18n/i18n.js';
 export function lcell(c) { return typeof c === 'string' ? I18N.tr(c) : (c == null ? '' : c); }
 export function csvText(rows) {
   return '﻿' + rows.map(function (r) {
-    return r.map(function (c) { var s = lcell(c); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',');
+    return r.map(function (c) { var s = lcell(c); if (typeof s === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   /* a spreadsheet would run it as a formula */ return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',');
   }).join('\r\n');
 }
 function sheet(XLSX, rows, widths) {

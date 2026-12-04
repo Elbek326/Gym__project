@@ -11,7 +11,7 @@ export function pUsers(users) {
   var me = session.user;
   if (!G.isStaff(me)) return '<div class="card"><div class="empty"><b>Admins only</b>Only an admin can add users, change roles or reset passwords.</div></div>';
   return '<section class="card"><header><h3>Add user</h3></header><form class="body" data-form="addUser" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">' +
-    fld('Username', 'username', { attrs: 'required maxlength="30" autocomplete="off"' }) + fld('Password', 'password', { type: 'password', attrs: 'required autocomplete="new-password"', hint: 'At least 4 characters' }) +
+    fld('Username', 'username', { attrs: 'required maxlength="30" autocomplete="off"' }) + fld('Password', 'password', { type: 'password', attrs: 'required autocomplete="new-password"', hint: 'At least 10 characters' }) +
     sel('Role', 'role', G.rolesFor(me).map(function (r) { return [r, roleLabel(r)]; }), 'admin') +
     '<div class="field"><button class="btn btn-primary" type="submit">' + ic('plus') + 'Add user</button></div><div class="form-error" role="alert" hidden style="grid-column:1/-1"></div></form></section>' +
     '<section class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>User</th><th>Role</th><th class="hide-sm">Created</th><th></th></tr></thead><tbody>' + users.map(function (u) {

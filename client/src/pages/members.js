@@ -94,7 +94,7 @@ export function openMemberForm(c, acct) {
     '<div class="field"><label for="f_note">Note</label><textarea id="f_note" name="note" maxlength="500">' + esc(c.note || '') + '</textarea></div>' +
     '<div class="sub-box"><span class="lbl">Member login</span><div class="small muted">Optional. Lets the member sign in and see only their own profile.</div><div class="grid2">' +
     fld('Login', 'login', { value: acct ? acct.username : '', attrs: 'maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"' }) +
-    fld('Password', 'password', { type: 'password', attrs: 'autocomplete="new-password"', hint: acct ? 'Leave empty to keep the current password.' : 'At least 4 characters' }) + '</div></div>' +
+    fld('Password', 'password', { type: 'password', attrs: 'autocomplete="new-password"', hint: acct ? 'Leave empty to keep the current password.' : 'At least 8 characters' }) + '</div></div>' +
     (isEdit ? '' : planFields(true));
   openModal({
     title: isEdit ? 'Edit member' : 'Add member', body: body, submit: isEdit ? 'Save changes' : 'Add member', wide: !isEdit,

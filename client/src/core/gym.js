@@ -69,7 +69,8 @@ var GYM = (function () {
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
   /* ---------- state ---------- */
-  function emptyState() { var s = {}; TABLES.forEach(function (t) { s[t] = {}; }); return s; }
+  /* null-prototype tables: an id such as '__proto__' or 'constructor' is just a missing key, never Object.prototype */
+  function emptyState() { var s = Object.create(null); TABLES.forEach(function (t) { s[t] = Object.create(null); }); return s; }
   var S = emptyState();
   var idxCache = null;
   var rev = 0;
@@ -120,7 +121,7 @@ var GYM = (function () {
   }
   function loadState(obj) {
     var s = emptyState();
-    TABLES.forEach(function (t) { if (obj && obj[t]) s[t] = obj[t]; });
+    TABLES.forEach(function (t) { if (obj && obj[t]) s[t] = Object.assign(Object.create(null), obj[t]); });
     S = s; touch();
   }
 
@@ -154,6 +155,7 @@ var GYM = (function () {
   function subRemaining(sub, today) {
     today = today || now().date;
     if (sub.sub_type === 'sessions') return Math.max(0, sub.total_sessions - sub.used_sessions);
+    if (sub.start_date && today < sub.start_date) today = sub.start_date;   /* not started yet: count from the first day */
     return Math.max(0, diffDays(today, sub.end_date));
   }
   function subState(sub, today) {
@@ -161,9 +163,12 @@ var GYM = (function () {
     if (sub.sub_type === 'sessions') {
       if (sub.used_sessions >= sub.total_sessions) return 'finished';
       if (sub.end_date && sub.end_date < today) return 'expired';
+      if (sub.start_date && today < sub.start_date) return 'not_started';
       return 'ok';
     }
-    return sub.end_date < today ? 'expired' : 'ok';
+    if (sub.end_date < today) return 'expired';
+    if (sub.start_date && today < sub.start_date) return 'not_started';
+    return 'ok';
   }
   function planLabel(sub) {
     if (!sub) return 'No plan';
@@ -175,7 +180,8 @@ var GYM = (function () {
     if (c.status === 'frozen') return 'frozen';
     var s = idx().activeSub[c.id];
     if (!s) return 'expired';
-    return subState(s, today || now().date) === 'ok' ? 'active' : 'expired';
+    var st = subState(s, today || now().date);
+    return st === 'ok' || st === 'not_started' ? 'active' : 'expired';   /* a paid plan that starts later is still an active member */
   }
   function activeSub(cid) { return idx().activeSub[cid] || null; }
   function subsOf(cid) { return idx().subsBy[cid] || []; }
@@ -288,10 +294,18 @@ var GYM = (function () {
   function setSessionUser(id) { sessionUserId = id || null; }
   function logout() { sessionUserId = null; }   /* not audited */
 
+  /* minimum length applies only when a password is SET; older, shorter ones keep working at login */
+  var PW_MIN_STAFF = 10, PW_MIN_MEMBER = 8;
+  function pwMin(role) { return role === MEMBER_ROLE ? PW_MIN_MEMBER : PW_MIN_STAFF; }
+  function checkPw(pw, role, prefix) {
+    var n = pwMin(role);
+    if (String(pw || '').length < n) throw new AppError((prefix || '') + 'assword must be at least ' + n + ' characters.');
+  }
+
   async function changeOwnPassword(current, next, confirm) {
     var u = requireUser();
     if (!(await verifyPassword(String(current || ''), u.password))) throw new AppError('Current password is wrong.');
-    if (String(next || '').length < 4) throw new AppError('New password must be at least 4 characters.');
+    checkPw(next, u.role, 'New p');
     if (next !== confirm) throw new AppError('The new passwords do not match.');
     u.password = await hashPassword(next); put('users', u);
     audit('PASSWORD_CHANGED', u.username);
@@ -320,8 +334,8 @@ var GYM = (function () {
   async function addUser(f) {
     var actor = requireAdmin();
     var name = checkUsername(f.username);
-    if (String(f.password || '').length < 4) throw new AppError('Password must be at least 4 characters.');
     if (rolesFor(actor).indexOf(f.role) < 0) throw new AppError('Choose a valid role.');
+    checkPw(f.password, f.role, 'P');
     var rec = { id: 'u' + uid(), username: name, password: await hashPassword(f.password), role: f.role, created_at: now().iso };
     requireAdmin(); put('users', rec); audit('USER_ADDED', name + ' (' + f.role + ')');
     return rec;
@@ -344,7 +358,7 @@ var GYM = (function () {
   }
   async function resetPassword(id, pw) {
     var u = managed(requireAdmin(), id);
-    if (String(pw || '').length < 4) throw new AppError('Password must be at least 4 characters.');
+    checkPw(pw, u.role, 'P');
     u.password = await hashPassword(pw); requireAdmin(); put('users', u); audit('PASSWORD_RESET', u.username);
   }
 
@@ -358,7 +372,7 @@ var GYM = (function () {
     requireStaff(); needWrite();
     var c = getClient(cid);
     if (!memberUserOf(cid)) throw new AppError('This member has no login.');
-    if (String(pw || '').length < 4) throw new AppError('Password must be at least 4 characters.');
+    checkPw(pw, MEMBER_ROLE, 'P');
     var h = await hashPassword(pw);
     requireStaff(); needWrite();
     var u = memberUserOf(cid); if (!u) throw new AppError('This member has no login.');
@@ -375,7 +389,7 @@ var GYM = (function () {
     }
     login = checkUsername(login, existing ? existing.id : null);
     if (!existing && !pw) throw new AppError('Password is required to create a login.');
-    if (pw && pw.length < 4) throw new AppError('Password must be at least 4 characters.');
+    if (pw) checkPw(pw, MEMBER_ROLE, 'P');
     return { login: login, password: pw };
   }
 
@@ -388,7 +402,13 @@ var GYM = (function () {
   }
   function num(v, label, o) {
     o = o || {};
-    var s = String(v == null ? '' : v).replace(/[\s ,]/g, '');
+    var raw = String(v == null ? '' : v).trim();
+    var s = raw.replace(/[\s\u00a0,]/g, '');
+    if (o.money && typeof v === 'string') {
+      /* money: "350.000" and "1 500 000" are thousands, "82,5" / "350.50" are decimals (1-2 digits after the mark) */
+      var mm = raw.match(/^(\d{1,3}(?:[.,\s\u00a0]\d{3})*|\d+)(?:[.,](\d{1,2}))?$/);
+      if (mm) s = mm[1].replace(/[.,\s\u00a0]/g, '') + (mm[2] ? '.' + mm[2] : '');
+    }
     if (s === '') { if (o.optional) return null; throw new AppError(label + ' is required.'); }
     var n = Number(s);
     if (!isFinite(n)) throw new AppError(label + ' must be a number.');
@@ -397,7 +417,7 @@ var GYM = (function () {
     if (o.max != null && n > o.max) throw new AppError(label + ' must be at most ' + o.max + '.');
     return n;
   }
-  function money(v, label) { var n = num(v, label || 'Amount', { min: 0.01, max: 1e12 }); return round2(n); }
+  function money(v, label) { var n = num(v, label || 'Amount', { money: true, min: 0.01, max: 1e12 }); return round2(n); }
   function normPhone(p) {
     var s = String(p == null ? '' : p).trim();
     return s ? s : null;
@@ -416,8 +436,8 @@ var GYM = (function () {
     if (type !== 'time' && type !== 'sessions') throw new AppError('Choose a subscription type.');
     var start = p.start_date || now().date;
     if (!isDate(start)) throw new AppError('Start date is not valid.');
-    var price = num(p.price, 'Price', { min: 0, max: 1e12 });
-    var paid = num(p.paid == null || p.paid === '' ? price : p.paid, 'Amount paid', { min: 0, max: 1e12 });
+    var price = num(p.price, 'Price', { money: true, min: 0, max: 1e12 });
+    var paid = num(p.paid == null || p.paid === '' ? price : p.paid, 'Amount paid', { money: true, min: 0, max: 1e12 });
     if (paid > price) throw new AppError('Amount paid cannot be more than the price.');
     var out = { sub_type: type, start_date: start, price: round2(price), paid: round2(paid), end_date: null, total_sessions: 0 };
     if (type === 'time') {
@@ -579,12 +599,14 @@ var GYM = (function () {
     var st = subState(s, n.date);
     if (st === 'finished') throw new AppError(c.name + ' has no sessions left.');
     if (st === 'expired') throw new AppError('The subscription of ' + c.name + ' expired on ' + fmtDate(s.end_date) + '.');
+    if (st === 'not_started') throw new AppError('Plan starts on ' + fmtDate(s.start_date) + '.');
     if (visitsOf(cid).some(function (v) { return v.visit_date === n.date; })) throw new AppError(c.name + ' already checked in today.');
     if (c.days && c.days.split(',').indexOf(n.dow) < 0) throw new AppError('Today (' + n.dow + ') is not a training day for ' + c.name + '. Allowed: ' + c.days.replace(/,/g, ', ') + '.');
     var v = put('visits', { id: uid(), d: n.date, client: cid, subscription: s.id, visit_date: n.date, visit_time: n.time });
     if (s.sub_type === 'sessions') { s.used_sessions += 1; put('subs', s); }
     audit('CHECK_IN', c.name);
-    return { visit: v, sub: s, remaining: subRemaining(s, n.date), client: c };
+    /* the client is { id, name } only: the callers (toast, Telegram notice) need nothing else, and a photo must not travel with every check-in */
+    return { visit: v, sub: s, remaining: subRemaining(s, n.date), client: { id: c.id, name: c.name } };
   }
 
   function freezeClient(cid) {
@@ -627,7 +649,7 @@ var GYM = (function () {
   function adjustDebt(cid, f) {
     requireStaff(); needWrite();
     var c = getClient(cid);
-    var nd = round2(num(f.debt, 'New debt', { min: 0, max: 1e12 }));
+    var nd = round2(num(f.debt, 'New debt', { money: true, min: 0, max: 1e12 }));
     var old = c.debt || 0; c.debt = nd; put('clients', c);
     logTxn('adjustment', c.id, 'adjustment', Math.abs(nd - old), nd, (String(f.note || '').trim() || 'Debt adjusted') + ' (was ' + fmtMoney(old) + ')');
     audit('DEBT_ADJUSTED', c.name + ': ' + fmtMoney(old) + ' to ' + fmtMoney(nd));
@@ -659,8 +681,8 @@ var GYM = (function () {
     var p = id ? S.products[id] : null;
     if (id && !p) throw new AppError('Product not found.');
     if (values('products').some(function (x) { return x.id !== id && x.name.toLowerCase() === name.toLowerCase(); })) throw new AppError('A product with this name already exists.');
-    var price = round2(num(f.price, 'Price', { min: 0, max: 1e12 }));
-    var cost = round2(num(f.cost == null || f.cost === '' ? 0 : f.cost, 'Cost', { min: 0, max: 1e12 }));
+    var price = round2(num(f.price, 'Price', { money: true, min: 0, max: 1e12 }));
+    var cost = round2(num(f.cost == null || f.cost === '' ? 0 : f.cost, 'Cost', { money: true, min: 0, max: 1e12 }));
     var stock = num(f.stock == null || f.stock === '' ? 0 : f.stock, 'Stock', { min: 0, max: 1e6, int: true });
     var cat = String(f.category || '').trim().slice(0, 40) || 'General';
     /* a new product can record its opening stock as an expense. Checked before anything is saved: product and expense go in together or not at all. */
@@ -675,7 +697,7 @@ var GYM = (function () {
      (left out = the default, empty or 0 = no expense). Returns a validated expense record, or null. Writes nothing. */
   function stockExpense(f, qty, unitCost, label) {
     if (!f.expense) return null;
-    var amt = f.expense_amount == null ? round2(qty * unitCost) : round2(num(f.expense_amount === '' ? 0 : f.expense_amount, 'Expense amount', { min: 0, max: 1e12 }));
+    var amt = f.expense_amount == null ? round2(qty * unitCost) : round2(num(f.expense_amount === '' ? 0 : f.expense_amount, 'Expense amount', { money: true, min: 0, max: 1e12 }));
     if (!(amt > 0)) return null;
     return expenseRecord({ category: STOCK_CAT, amount: amt, note: label + ' x' + qty });
   }
@@ -700,7 +722,7 @@ var GYM = (function () {
     var p = S.products[pid]; if (!p) throw new AppError('Product not found.');
     var qty = num(f.qty, 'Quantity', { min: 1, max: 1e6, int: true });
     /* optional new unit cost: it becomes the product's cost and is what the expense is based on */
-    var unit = f.unit_cost == null || f.unit_cost === '' ? p.cost : round2(num(f.unit_cost, 'Unit cost', { min: 0, max: 1e12 }));
+    var unit = f.unit_cost == null || f.unit_cost === '' ? p.cost : round2(num(f.unit_cost, 'Unit cost', { money: true, min: 0, max: 1e12 }));
     var exp = stockExpense(f, qty, unit, 'Restock: ' + p.name);
     var oldCost = p.cost;
     p.stock += qty; p.cost = unit; put('products', p);
@@ -809,6 +831,8 @@ var GYM = (function () {
     rows.forEach(function (r) { counts[r.status]++; });
     if (o.filter && o.filter !== 'all') rows = rows.filter(function (r) { return r.status === o.filter; });
     rows.sort(function (a, b) { return a.c.name.localeCompare(b.c.name); });
+    /* o.slim (the sidebar quick check-in shows names only): no photo, phone or note leaves the core */
+    if (o.slim) rows = rows.map(function (r) { return { c: { id: r.c.id, name: r.c.name }, status: r.status, sub: r.sub, remaining: r.remaining, last: r.last }; });
     return { rows: rows, counts: counts };
   }
 
@@ -820,7 +844,7 @@ var GYM = (function () {
     values('clients').forEach(function (c) {
       var st = clientStatus(c, today); counts.total++; counts[st]++; debt += c.debt || 0;
       var s = I.activeSub[c.id];
-      if (st === 'active' && s) {
+      if (st === 'active' && s && subState(s, today) === 'ok') {
         var rem = subRemaining(s, today);
         if (s.sub_type === 'time' && rem <= 7) expiring.push({ c: c, sub: s, rem: rem, label: rem === 0 ? 'Ends today' : rem + (rem === 1 ? ' day left' : ' days left'), urgency: rem });
         else if (s.sub_type === 'sessions') {
@@ -863,13 +887,15 @@ var GYM = (function () {
   function rankings() {
     var u = requireUser();
     var today = now().date; var I = idx();
+    var staff = isStaff(u);
     var rows = values('clients').map(function (c) {
       var visits = (I.visitsBy[c.id] || []).length;
       var months = monthsBetween(c.created_at.slice(0, 10), today);
       var paid = I.payBy[c.id] || 0;
-      return { c: c, visits: visits, months: months, paid: paid, score: visits * 3 + months * 2 + paid / 10000 };
+      /* a member's score and order must not depend on payments: they would reveal what others paid */
+      return { c: c, visits: visits, months: months, paid: paid, score: visits * 3 + months * 2 + (staff ? paid / 10000 : 0) };
     }).sort(function (a, b) { return b.score - a.score || a.c.name.localeCompare(b.c.name); });
-    if (isStaff(u)) return rows;
+    if (staff) return rows;
     return rows.map(function (r) {
       var mine = u.client === r.c.id;
       return { c: { id: r.c.id, name: r.c.name, image: mine ? r.c.image : null }, visits: r.visits, months: r.months, score: r.score, me: mine };
@@ -885,9 +911,12 @@ var GYM = (function () {
     function newest(a, b) { return b.created_at.localeCompare(a.created_at); }
     var shown = c;
     if (!isStaff(u)) { shown = Object.assign({}, c); delete shown.note; }
+    var txs = values('txns').filter(function (t) { return t.client === cid; }).sort(newest);
+    /* a member must not learn which staff account took a payment */
+    if (!isStaff(u)) txs = txs.map(function (t) { var x = Object.assign({}, t); delete x.by; return x; });
     return {
       c: shown, own: own, status: clientStatus(c, today), sub: activeSub(cid), subs: subsOf(cid), visits: visitsOf(cid),
-      txs: values('txns').filter(function (t) { return t.client === cid; }).sort(newest),
+      txs: txs,
       ms: values('measurements').filter(function (m) { return m.client === cid; }).sort(newest),
       login: acct ? { username: acct.username, created_at: acct.created_at } : null
     };
@@ -1024,7 +1053,7 @@ var GYM = (function () {
       var src = obj.tables[t] || {};
       Object.keys(src).forEach(function (k) {
         var r = src[k];
-        if (!r || typeof r.id !== 'string' || !/^[A-Za-z0-9_.~:@+-]{1,100}$/.test(r.id)) throw new AppError('The backup contains a damaged record in ' + t + '.');
+        if (!r || typeof r.id !== 'string' || !/^[A-Za-z0-9_.~:@+-]{1,100}$/.test(r.id) || r.id === '__proto__' || r.id === 'constructor' || r.id === 'prototype') throw new AppError('The backup contains a damaged record in ' + t + '.');
         if (SHARDED[t] && !isDate(r.d)) throw new AppError('The backup contains a damaged record in ' + t + '.');
         ns[t][r.id] = r;
       });

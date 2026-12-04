@@ -81,18 +81,18 @@ describe('changeOwnPassword', () => {
 
   it('requires a signed-in user', async () => {
     signOut();
-    await expect(GYM.changeOwnPassword(ADMIN_PW, 'newpw1', 'newpw1')).rejects.toThrow('Please sign in first.');
+    await expect(GYM.changeOwnPassword(ADMIN_PW, 'newpassword1', 'newpassword1')).rejects.toThrow('Please sign in first.');
   });
   it('rejects a wrong current password, a short or mismatching new one', async () => {
-    await expect(GYM.changeOwnPassword('wrong', 'newpw1', 'newpw1')).rejects.toThrow('Current password is wrong.');
-    await expect(GYM.changeOwnPassword(ADMIN_PW, 'abc', 'abc')).rejects.toThrow('New password must be at least 4 characters.');
-    await expect(GYM.changeOwnPassword(ADMIN_PW, 'newpw1', 'newpw2')).rejects.toThrow('The new passwords do not match.');
+    await expect(GYM.changeOwnPassword('wrong', 'newpassword1', 'newpassword1')).rejects.toThrow('Current password is wrong.');
+    await expect(GYM.changeOwnPassword(ADMIN_PW, 'abc', 'abc')).rejects.toThrow('New password must be at least 10 characters.');
+    await expect(GYM.changeOwnPassword(ADMIN_PW, 'newpassword1', 'newpassword2')).rejects.toThrow('The new passwords do not match.');
     expect(await GYM.verifyPassword(ADMIN_PW, GYM.S().users.u_admin.password)).toBe(true);
   });
   it('changes the password and audits it without the password', async () => {
-    await GYM.changeOwnPassword(ADMIN_PW, 'newpw1', 'newpw1');
+    await GYM.changeOwnPassword(ADMIN_PW, 'newpassword1', 'newpassword1');
     const h = GYM.S().users.u_admin.password;
-    expect(await GYM.verifyPassword('newpw1', h)).toBe(true);
+    expect(await GYM.verifyPassword('newpassword1', h)).toBe(true);
     expect(await GYM.verifyPassword(ADMIN_PW, h)).toBe(false);
     expect(GYM.values('audit').find((a) => a.action === 'PASSWORD_CHANGED').detail).toBe('admin');
   });
@@ -102,22 +102,22 @@ describe('user management', () => {
   beforeEach(() => { GYM.restoreSession('u_admin'); });
 
   it('addUser validates username format, uniqueness (case-insensitive), password and role', async () => {
-    await expect(GYM.addUser({ username: 'a', password: 'abcd', role: 'admin' })).rejects.toThrow('Username: 3 to 30 letters, digits, dots, dashes or underscores.');
-    await expect(GYM.addUser({ username: 'bad name', password: 'abcd', role: 'admin' })).rejects.toThrow('Username: 3 to 30');
-    await expect(GYM.addUser({ username: 'ADMIN', password: 'abcd', role: 'admin' })).rejects.toThrow('That username is taken.');
-    await expect(GYM.addUser({ username: 'boss', password: 'abc', role: 'admin' })).rejects.toThrow('Password must be at least 4 characters.');
-    await expect(GYM.addUser({ username: 'boss', password: 'abcd', role: 'trainer' })).rejects.toThrow('Choose a valid role.');
-    await expect(GYM.addUser({ username: 'boss', password: 'abcd', role: 'member' })).rejects.toThrow('Choose a valid role.');
+    await expect(GYM.addUser({ username: 'a', password: 'abcd123456', role: 'admin' })).rejects.toThrow('Username: 3 to 30 letters, digits, dots, dashes or underscores.');
+    await expect(GYM.addUser({ username: 'bad name', password: 'abcd123456', role: 'admin' })).rejects.toThrow('Username: 3 to 30');
+    await expect(GYM.addUser({ username: 'ADMIN', password: 'abcd123456', role: 'admin' })).rejects.toThrow('That username is taken.');
+    await expect(GYM.addUser({ username: 'boss', password: 'abc', role: 'admin' })).rejects.toThrow('Password must be at least 10 characters.');
+    await expect(GYM.addUser({ username: 'boss', password: 'abcd123456', role: 'trainer' })).rejects.toThrow('Choose a valid role.');
+    await expect(GYM.addUser({ username: 'boss', password: 'abcd123456', role: 'member' })).rejects.toThrow('Choose a valid role.');
     expect(GYM.values('users')).toHaveLength(1);
   });
   it('addUser creates an admin whose password is hashed; listUsers hides member logins', async () => {
-    const u = await GYM.addUser({ username: 'Boss', password: 'abcd', role: 'admin' });
+    const u = await GYM.addUser({ username: 'Boss', password: 'abcd123456', role: 'admin' });
     expect(u.password).toMatch(/^pbkdf2_sha256\$/);
     addMemberUser('c1', 'zed');
     expect(GYM.listUsers().map((x) => x.username)).toEqual(['admin', 'Boss'].sort((a, b) => a.localeCompare(b)));
   });
   it('an admin cannot delete themselves; another admin can be deleted', async () => {
-    const b = await GYM.addUser({ username: 'boss', password: 'abcd', role: 'admin' });
+    const b = await GYM.addUser({ username: 'boss', password: 'abcd123456', role: 'admin' });
     expect(() => GYM.deleteUser('u_admin')).toThrow('You cannot delete your own account.');
     GYM.deleteUser(b.id);
     expect(GYM.values('users')).toHaveLength(1);
@@ -135,11 +135,11 @@ describe('user management', () => {
     expect(() => GYM.setRole(id, 'admin')).toThrow('User not found.');
   });
   it('resetPassword sets a new hash', async () => {
-    const b = await GYM.addUser({ username: 'boss', password: 'abcd', role: 'admin' });
-    await expect(GYM.resetPassword(b.id, 'xy')).rejects.toThrow('Password must be at least 4 characters.');
-    await GYM.resetPassword(b.id, 'newpass');
-    expect(await GYM.verifyPassword('newpass', GYM.S().users[b.id].password)).toBe(true);
-    await expect(GYM.resetPassword('nope', 'newpass')).rejects.toThrow('User not found.');
+    const b = await GYM.addUser({ username: 'boss', password: 'abcd123456', role: 'admin' });
+    await expect(GYM.resetPassword(b.id, 'xy')).rejects.toThrow('Password must be at least 10 characters.');
+    await GYM.resetPassword(b.id, 'newpass12345');
+    expect(await GYM.verifyPassword('newpass12345', GYM.S().users[b.id].password)).toBe(true);
+    await expect(GYM.resetPassword('nope', 'newpass12345')).rejects.toThrow('User not found.');
   });
 });
 
@@ -165,7 +165,7 @@ describe('member login creation (createClient)', () => {
   it('requires login and password together', async () => {
     await expect(GYM.createClient({ name: 'A', login: 'alik' })).rejects.toThrow('Password is required to create a login.');
     await expect(GYM.createClient({ name: 'A', password: 'pass1234' })).rejects.toThrow('Login is required when a password is set.');
-    await expect(GYM.createClient({ name: 'A', login: 'alik', password: 'abc' })).rejects.toThrow('Password must be at least 4 characters.');
+    await expect(GYM.createClient({ name: 'A', login: 'alik', password: 'abc' })).rejects.toThrow('Password must be at least 8 characters.');
     expect(GYM.values('clients')).toHaveLength(0);
   });
   it('usernames are unique across ALL users, ignoring case', async () => {
@@ -173,7 +173,7 @@ describe('member login creation (createClient)', () => {
     await GYM.createClient({ name: 'A', login: 'Ali', password: 'pass1234' });
     await expect(GYM.createClient({ name: 'B', login: 'aLi', password: 'pass1234' })).rejects.toThrow('That username is taken.');
     expect(GYM.values('clients')).toHaveLength(1);
-    await expect(GYM.addUser({ username: 'ALI', password: 'abcd', role: 'admin' })).rejects.toThrow('That username is taken.');
+    await expect(GYM.addUser({ username: 'ALI', password: 'abcd123456', role: 'admin' })).rejects.toThrow('That username is taken.');
   });
   it('rejects a bad username format', async () => {
     await expect(GYM.createClient({ name: 'A', login: 'a b', password: 'pass1234' })).rejects.toThrow('Username: 3 to 30');

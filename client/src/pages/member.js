@@ -45,8 +45,8 @@ function memberView(P, ro) {
   var subBody;
   if (sub) {
     var st = G.subState(sub, today), rem = G.subRemaining(sub, today), pct, cls = '';
-    if (sub.sub_type === 'sessions') { pct = Math.round(100 * sub.used_sessions / sub.total_sessions); if (st !== 'ok') cls = 'bad'; else if (rem <= 2) cls = 'warn'; }
-    else { var total = G.diffDays(sub.start_date, sub.end_date) + 1; var el = Math.min(total, Math.max(0, G.diffDays(sub.start_date, today) + 1)); pct = Math.round(100 * el / total); if (st !== 'ok') cls = 'bad'; else if (rem <= 7) cls = 'warn'; }
+    if (sub.sub_type === 'sessions') { pct = Math.round(100 * sub.used_sessions / sub.total_sessions); if (st === 'expired' || st === 'finished') cls = 'bad'; else if (st === 'ok' && rem <= 2) cls = 'warn'; }
+    else { var total = G.diffDays(sub.start_date, sub.end_date) + 1; var el = Math.min(total, Math.max(0, G.diffDays(sub.start_date, today) + 1)); pct = Math.round(100 * el / total); if (st === 'expired' || st === 'finished') cls = 'bad'; else if (st === 'ok' && rem <= 7) cls = 'warn'; }
     subBody = '<div class="body" style="display:flex;flex-direction:column;gap:12px"><div><b style="font-size:16px">' + esc(G.planLabel(sub)) + '</b> <span class="muted">' + (sub.sub_type === 'sessions' ? 'session pass' : 'time plan') + '</span><div class="small" style="margin-top:2px">' + planText(sub) + '</div></div>' +
       '<div class="bar ' + cls + '" role="img" aria-label="' + pct + ' percent used"><i style="width:' + pct + '%"></i></div>' +
       '<dl class="kv small"><dt>Starts</dt><dd>' + G.fmtDate(sub.start_date) + '</dd><dt>' + (sub.sub_type === 'sessions' ? 'Valid until' : 'Ends') + '</dt><dd>' + (sub.end_date ? G.fmtDate(sub.end_date) : 'No expiry') + '</dd>' +

@@ -7,14 +7,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MODEL_FILES } from '../src/face/modelHashes.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const to = join(root, 'public', 'models');
 const BASE = 'https://github.com/opencv/opencv_zoo/raw/main/models/';
-const MODELS = [
-  { file: 'face_detection_yunet_2023mar.onnx', path: 'face_detection_yunet/', sha: '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4' },
-  { file: 'face_recognition_sface_2021dec.onnx', path: 'face_recognition_sface/', sha: '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79' }
-];
+const MODELS = MODEL_FILES;   /* the pinned hashes live in src/face/modelHashes.js (engine.js versions the URLs with them) */
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

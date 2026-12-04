@@ -23,7 +23,7 @@ const AVG_FRAMES = 3;       /* descriptors of this many recent single-face frame
 const LEARN_DIST = 1.0;     /* a check-in this sure of the member (cos 0.5, euclidean on unit vectors) teaches the server the new view (see learn below) */
 const MIN_FACE = 0.08;      /* faces narrower than this share of the frame width are background people and are ignored */
 
-var S = { token: 0, starting: false, stream: null, timer: null, reloadTimer: null, faces: [], ready: false, folded: false, cool: new Map(), stab: createStabilizer(), buf: [], lastFace: 0, status: '', diag: '', camError: null, note: '', audio: null, built: false };
+var S = { token: 0, starting: false, stream: null, timer: null, reloadTimer: null, faces: [], ready: false, folded: false, cool: new Map(), done: new Map(), errSeen: new Map(), guard: null, curBox: null, stab: createStabilizer(), buf: [], lastFace: 0, status: '', diag: '', camError: null, note: '', audio: null, built: false };
 
 /* the person at the keyboard may use the camera: staff only, and only when they switched it on */
 function wanted() { return !!(session.user && G.isStaff(session.user) && PREFS.faceCam); }
@@ -105,10 +105,21 @@ function tick(my) {
   });
 }
 
+/* the face that was just sent is still standing there: same place, same size. While its cooldown runs there is nothing to
+   recognise, so the engine skips the (costly) SFace step for it. */
+function sameSpot(a, b) {
+  return Math.abs(a.x - b.x) < a.w * 0.25 && Math.abs(a.y - b.y) < a.h * 0.25 && Math.abs(a.w - b.w) < a.w * 0.2;
+}
+function skipKnown(f) {
+  var g = S.guard;
+  return !!(g && g.until > Date.now() && g.box && sameSpot(g.box, f.box));
+}
+
 async function detectOnce(my) {
   var video = $('#fcam-video');
   if (!S.ready || !video || video.readyState < 2) return;
-  var faces = await detectFaces(video);
+  /* SFace runs only for exactly one face of MIN_FACE size or more (a crowd is refused anyway), and not for the one in cooldown */
+  var faces = await detectFaces(video, { minSize: MIN_FACE, single: true, skip: skipKnown });
   if (my !== S.token) return;
   var real = faces.filter(function (f) { return f.size >= MIN_FACE; });
   if (real.length > 1) { S.stab.reset(); S.buf = []; setDiag(''); setStatus('One person at a time'); return; }
@@ -117,6 +128,8 @@ async function detectOnce(my) {
     setDiag(''); setStatus(S.faces.length ? '' : 'No member has enrolled a face yet.'); return;
   }
   S.lastFace = Date.now();
+  S.curBox = real[0].box;
+  if (!real[0].descriptor) { setDiag(''); return; }   /* in cooldown, or the face could not be aligned: nothing to match this frame */
   if (!S.faces.length) { setStatus('No member has enrolled a face yet.'); return; }
   /* average the last few single-face frames: a mean descriptor is steadier than any one frame. A different face starts over. */
   var d = real[0].descriptor;
@@ -132,9 +145,11 @@ async function detectOnce(my) {
 /* sure = { descriptor, distance, margin } of the winning frame */
 async function fire(id, sure) {
   var who = S.faces.find(function (f) { return f.id === id; }); if (!who) return;
-  var now = Date.now();
+  var now = Date.now(), day = G.now().date;
+  if (S.done.get(id) === day) return;   /* the server already said this member came today: nothing more to do until tomorrow */
   if ((S.cool.get(id) || 0) > now) return;
   S.cool.set(id, now + COOLDOWN);
+  S.guard = { id: id, until: now + COOLDOWN, box: S.curBox };
   learn(id, sure);   /* once per cooldown, so at most once per check-in */
   try {
     var r = await api.post('/api/members/' + enc(id) + '/checkin', { source: 'face' });
@@ -144,8 +159,16 @@ async function fire(id, sure) {
     if (ui.route.page === 'daily' && hooks.render) hooks.render();   /* the arrivals list shows the new visit */
   } catch (e) {
     if (e && e.signedOut) return;
+    var msg = e && e.message ? e.message : 'Something went wrong.';
+    if (/already checked in today\.?$/.test(msg)) {   /* not an error: the visit is on the list. No toast, no beep, and no more requests today. */
+      S.done.set(id, day); setStatus(who.name + ' came today'); S.stab.reset(); S.buf = []; return;
+    }
     if (e && e.denied) noteLocalCheckin(id);   /* the red toast below is this device's notice of the refusal */
-    toast(e && e.message ? e.message : 'Something went wrong.', 'err'); beep(false);
+    /* the same refusal is shown and sounded once per member per day: a member standing at the door must not make it ring every minute */
+    var seen = S.errSeen.get(id);
+    if (!seen || seen.day !== day) seen = { day: day, beeped: false, msgs: {} };
+    S.errSeen.set(id, seen);
+    if (!seen.msgs[msg]) { seen.msgs[msg] = 1; toast(msg, 'err'); if (!seen.beeped) { seen.beeped = true; beep(false); } }
   }
   S.stab.reset(); S.buf = [];
 }
