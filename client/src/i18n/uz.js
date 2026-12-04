@@ -204,6 +204,21 @@ import I18N from './i18n.js';
     "Score = visits × 3 + months as a member × 2 + total payments ÷ 10 000. Top 50 members.": "Ball = tashriflar × 3 + a'zolik oylari × 2 + jami to'lovlar ÷ 10 000. Eng yaxshi 50 a'zo.",
     "Months": "Oylar", "Paid": "To'langan", "Score": "Ball", "No members to rank yet": "Reytingga a'zolar hali yo'q",
 
+    /* Telegram reports (owner) */
+    "Telegram reports": "Telegram hisobotlari", "Bot token": "Bot tokeni", "Channel": "Kanal", "Scheduler secret": "Rejalovchi kaliti", "Set": "Sozlangan", "Not set": "Sozlanmagan",
+    "Last daily report": "Oxirgi kunlik hisobot", "Last weekly report": "Oxirgi haftalik hisobot", "Not yet": "Hali yo'q",
+    "Find channels": "Kanallarni topish", "Test message": "Sinov xabari", "Send report now": "Hisobotni hozir yuborish", "Send": "Yuborish",
+    "Reports go to the private channel. Add the token and channel id to the server settings (see docs/TELEGRAM.md).": "Hisobotlar yopiq kanalga boradi. Token va kanal id'sini server sozlamalariga qo'shing (docs/TELEGRAM.md ga qarang).",
+    "Copy the id of your channel into the server setting TELEGRAM_CHANNEL_ID.": "Kanal id'sini server sozlamasidagi TELEGRAM_CHANNEL_ID ga ko'chiring.",
+    "No channel found. Add the bot to the channel as an admin, post any message there, then try again.": "Kanal topilmadi. Botni kanalga admin qilib qo'shing, kanalga istalgan xabar yozing va qayta urinib ko'ring.",
+    "Test message sent": "Sinov xabari yuborildi", "Report sent": "Hisobot yuborildi", "Report": "Hisobot", "Daily report": "Kunlik hisobot",
+    "Weekly report (last week)": "Haftalik hisobot (o'tgan hafta)", "Clients database": "Klientlar bazasi", "Date (daily report)": "Sana (kunlik hisobot)",
+    "The Telegram bot token is not set.": "Telegram bot tokeni sozlanmagan.",
+    "Telegram is not set up: TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID are needed.": "Telegram sozlanmagan: TELEGRAM_BOT_TOKEN va TELEGRAM_CHANNEL_ID kerak.",
+    "Could not reach Telegram.": "Telegramga ulanib bo'lmadi.", "Telegram did not answer in time.": "Telegram vaqtida javob bermadi.",
+    "Too many requests. Wait a minute.": "Juda ko'p so'rov. Bir daqiqa kuting.",
+    "A webhook is set for this bot, so channels cannot be found this way. Take the channel id from the webhook updates instead.": "Bu botga webhook o'rnatilgan, shuning uchun kanallarni bunday topib bo'lmaydi. Kanal id'sini webhook yangilanishlaridan oling.",
+
     /* audit */
     "Search the log": "Jurnalni qidirish", "Search actions, people, details": "Harakat, odam, tafsilot bo'yicha qidirish", "Restore backup": "Zaxirani tiklash", "Backup now": "Zaxira nusxa",
     "Nothing logged": "Hech narsa yozilmagan", "User": "Foydalanuvchi", "Action": "Harakat", "Detail": "Tafsilot", "Backup saved": "Zaxira nusxa saqlandi",

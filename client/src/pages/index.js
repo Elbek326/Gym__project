@@ -7,7 +7,7 @@ import { loadMember, loadMyProfile, pMember, pMyProfile } from './member.js';
 import { loadMembers, pMembers, renderMemberList } from './members.js';
 import { pPassword } from './password.js';
 import { loadRankings, pRankings } from './rankings.js';
-import { pSettings } from './settings.js';
+import { loadSettings, pSettings } from './settings.js';
 import { loadShop, pShop } from './shop.js';
 import { loadUsers, pUsers } from './users.js';
 
@@ -25,5 +25,5 @@ export const PAGES = {
   audit: { title: 'Audit Log', icon: 'log', load: loadAudit, render: pAudit, after: renderAuditList },
   users: { title: 'User Roles', icon: 'shield', load: loadUsers, render: pUsers, acc: 'admin' },
   password: { title: 'My Password', icon: 'key', render: pPassword, acc: 'any' },
-  settings: { title: 'Settings', icon: 'gear', render: pSettings, acc: 'any' }
+  settings: { title: 'Settings', icon: 'gear', load: loadSettings, render: pSettings, acc: 'any' }
 };

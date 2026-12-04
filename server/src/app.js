@@ -15,6 +15,8 @@ import { reportsRouter } from './api/reports.js';
 import { adminRouter } from './api/admin.js';
 import { facesRouter } from './api/faces.js';
 import { dailyRouter } from './api/daily.js';
+import { cronRouter } from './api/cron.js';
+import { telegramRouter } from './api/telegram.js';
 
 /* builds the Express app without listening, so tests can use it directly */
 export function createApp() {
@@ -26,6 +28,8 @@ export function createApp() {
      functions with new Function(). Inline and foreign scripts stay blocked ('self' only, script-src-attr 'none').
      A stricter alternative is to run OpenCV in a Web Worker served with its own policy. */
   app.use(helmet({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"] } } }));
+  /* secret-authenticated (not cookie-authenticated), may send an empty body: so before the JSON-only CSRF guard */
+  app.use('/api/cron', cronRouter);
   app.use('/api', jsonOnlyWrites);
   /* request bodies: 1 MB is plenty (a member photo is ~40 KB); only a backup restore may be large */
   const small = express.json({ limit: '1mb' }), large = express.json({ limit: '50mb' });
@@ -41,6 +45,7 @@ export function createApp() {
   app.use('/api', reportsRouter);   /* /dashboard, /analytics, /rankings, /audit */
   app.use('/api', facesRouter);     /* /faces, /members/:id/face */
   app.use('/api/daily', dailyRouter);
+  app.use('/api/telegram', telegramRouter);
 
   /* liveness and database check */
   app.get('/api/health', async (req, res) => {

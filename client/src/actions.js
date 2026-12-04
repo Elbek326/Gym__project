@@ -231,6 +231,32 @@ export const ACT = {
     try { if (await saveXlsx('report_' + ui.an.ym + '.xlsx', [{ name: 'Summary', rows: sum, widths: [30, 22] }, { name: 'Daily Attendance', rows: att, widths: [14, 8, 12] }, { name: 'Payments', rows: pay, widths: [12, 26, 24, 16, 30] }])) toast('Report saved'); } catch (e) { fail(e); }
   },
 
+  /* Telegram card (owner only; the server refuses everyone else) */
+  tgFind: async function () {
+    try {
+      var r = await api.post('/api/telegram/discover');
+      openModal({ title: 'Find channels', info: true, body: r.chats.length
+        ? '<p class="small muted">Copy the id of your channel into the server setting TELEGRAM_CHANNEL_ID.</p>' + r.chats.map(function (c) {
+            return '<div class="field"><label>' + esc(c.title || c.type) + '</label><input readonly value="' + esc(c.id) + '" onfocus="this.select()"></div>'; }).join('')
+        : '<p>No channel found. Add the bot to the channel as an admin, post any message there, then try again.</p>' });
+    } catch (e) { fail(e); }
+  },
+  tgTest: async function () {
+    try { await api.post('/api/telegram/test'); toast('Test message sent'); } catch (e) { fail(e); }
+  },
+  tgSend: function () {
+    var y = G.addDays(G.now().date, -1);
+    openModal({
+      title: 'Send report now', submit: 'Send',
+      body: sel('Report', 'what', [['daily', 'Daily report'], ['weekly', 'Weekly report (last week)'], ['clients', 'Clients database']], 'daily') +
+        fld('Date (daily report)', 'date', { type: 'date', value: y, attrs: 'max="' + esc(G.now().date) + '"' }),
+      onSubmit: async function (fd) {
+        await api.post('/api/telegram/send', { what: fd.get('what'), date: fd.get('date') });
+        toast('Report sent'); render();
+      }
+    });
+  },
+
   backup: async function () {
     try {
       var text = await api.get('/api/admin/backup', true), n = G.now();   /* the file exactly as the server sent it */

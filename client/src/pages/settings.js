@@ -2,9 +2,37 @@ import { LOOKS } from '../looks.js';
 import { LOOK_KEYS, PREFS, effectiveTheme } from '../prefs.js';
 import { esc } from '../ui/html.js';
 import { ic } from '../ui/icons.js';
+import G from '../core/gym.js';
+import { api } from '../api.js';
+import { session } from '../state.js';
+
+/* the Telegram card is for the owner only: other roles never ask the server and never see it */
+export function loadSettings() {
+  return G.isOwner(session.user) ? api.get('/api/telegram/status').catch(function () { return null; }) : null;
+}
+function lastText(l) {
+  if (!l) return 'Not yet';
+  var p = String(l.period).split('_');
+  return p.map(function (d) { return G.fmtDate(d); }).join(' – ');
+}
+function tgRow(label, ok, text) {
+  return '<div class="tg-row"><span>' + label + '</span><b class="' + (ok ? 'ok' : 'muted') + '">' + text + '</b></div>';
+}
+function telegramCard(T) {
+  if (!T) return '';
+  var ready = T.token && T.channel;
+  return '<section class="card set-card"><header><h3>Telegram reports</h3></header><div class="body">' +
+    tgRow('Bot token', T.token, T.token ? 'Set' : 'Not set') + tgRow('Channel', T.channel, T.channel ? 'Set' : 'Not set') +
+    tgRow('Scheduler secret', T.cron, T.cron ? 'Set' : 'Not set') +
+    tgRow('Last daily report', !!T.last.daily, esc(lastText(T.last.daily))) + tgRow('Last weekly report', !!T.last.weekly, esc(lastText(T.last.weekly))) +
+    '<div class="opt-row"><button type="button" class="btn btn-sm" data-act="tgFind"' + (T.token ? '' : ' disabled') + '>Find channels</button>' +
+    '<button type="button" class="btn btn-sm" data-act="tgTest"' + (ready ? '' : ' disabled') + '>Test message</button>' +
+    '<button type="button" class="btn btn-sm btn-primary" data-act="tgSend"' + (ready ? '' : ' disabled') + '>Send report now</button></div>' +
+    '<p class="small muted">Reports go to the private channel. Add the token and channel id to the server settings (see docs/TELEGRAM.md).</p></div></section>';
+}
 
 /* ---------- settings: language, display mode, look ---------- */
-export function pSettings() {
+export function pSettings(T) {
   var dark = effectiveTheme() === 'dark';
   function opt(act, v, on, icon, label, langAttr) {
     return '<button type="button" class="opt" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '"' + (langAttr ? ' lang="' + langAttr + '"' : '') + '>' + (icon ? ic(icon) : '') + '<span>' + label + '</span></button>';
@@ -23,5 +51,5 @@ export function pSettings() {
       '<p class="small muted">Auto: follows your device setting.</p></div></section>' +
     '<section class="card set-card"><header><h3>Appearance</h3></header><div class="body"><div class="look-grid" role="group" aria-label="Appearance">' + looks + '</div>' +
       '<p class="small muted">Only colors and shapes change; your data is not affected.</p></div></section>' +
-    '</div>';
+    telegramCard(T) + '</div>';
 }
