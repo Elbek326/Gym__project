@@ -72,9 +72,12 @@ var GYM = (function () {
   /* null-prototype tables: an id such as '__proto__' or 'constructor' is just a missing key, never Object.prototype */
   function emptyState() { var s = Object.create(null); TABLES.forEach(function (t) { s[t] = Object.create(null); }); return s; }
   var S = emptyState();
-  var idxCache = null;
+  /* Derived indexes (per-day buckets and per-member lookups). Built once on first use, then kept up to date
+     by put()/del() row by row, so a write costs O(that member's / that day's rows), never O(all history).
+     Anything that swaps rows behind put()'s back (loadState, applyRemote, restore) drops them (touch()). */
+  var X = null;
   var rev = 0;
-  function touch() { rev++; idxCache = null; }
+  function touch() { rev++; X = null; }
 
   /* persistence hooks, filled in by the page */
   var Store = {
@@ -84,10 +87,10 @@ var GYM = (function () {
   function needWrite() {
     if (Store.readOnly) throw new AppError('This view is read-only. Changes cannot be saved.');
   }
-  function put(t, rec) { needWrite(); S[t][rec.id] = rec; touch(); Store.write(t, rec); return rec; }
+  function put(t, rec) { needWrite(); S[t][rec.id] = rec; touched(t, rec.id, rec); Store.write(t, rec); return rec; }
   function del(t, id) {
     var rec = S[t][id]; if (!rec) return;
-    needWrite(); delete S[t][id]; touch(); Store.remove(t, rec);
+    needWrite(); delete S[t][id]; touched(t, id, null); Store.remove(t, rec);
   }
   function values(t) { return Object.keys(S[t]).map(function (k) { return S[t][k]; }); }
 
@@ -125,30 +128,109 @@ var GYM = (function () {
     S = s; touch();
   }
 
-  /* ---------- derived lookups ---------- */
-  function idx() {
-    if (idxCache) return idxCache;
-    var subsBy = {}, visitsBy = {}, payBy = {}, byDate = {}, lastVisit = {}, activeSub = {};
-    values('subs').forEach(function (s) { (subsBy[s.client] || (subsBy[s.client] = [])).push(s); });
-    Object.keys(subsBy).forEach(function (k) {
-      subsBy[k].sort(function (a, b) {
-        return (b.start_date || '').localeCompare(a.start_date || '') || (b.created_at || '').localeCompare(a.created_at || '');
+  /* ---------- derived lookups (incremental) ---------- */
+  var DAY_FIELD = { visits: 'visit_date', txns: 'd', sales: 'd', expenses: 'date' };
+  function cmpSub(a, b) {
+    return (b.start_date || '').localeCompare(a.start_date || '') || (b.created_at || '').localeCompare(a.created_at || '');
+  }
+  function cmpVisit(a, b) { return (b.visit_date + b.visit_time).localeCompare(a.visit_date + a.visit_time); }
+  function nul() { return Object.create(null); }
+  /* a copy with the row inserted in order (after equal rows, like a stable sort of the insertion order).
+     Copy, never in place: callers iterate subsOf()/visitsOf() while they put(), exactly as with the old snapshots. */
+  function insertSorted(arr, rec, cmp) {
+    var out = arr ? arr.slice() : [], i = 0;
+    while (i < out.length && cmp(rec, out[i]) >= 0) i++;
+    out.splice(i, 0, rec); return out;
+  }
+  function without(arr, id) { return arr.filter(function (r) { return r.id !== id; }); }
+  function ixRemove(x, t, id) {
+    var m = x.meta[t][id]; if (!m) return;
+    delete x.meta[t][id];
+    if (DAY_FIELD[t]) {
+      var b = x.days[t][m.day];
+      if (b) { delete b.rows[id]; if (--b.n <= 0) delete x.days[t][m.day]; }
+    }
+    if (t === 'subs') {
+      var ss = without(x.subsBy[m.client] || [], id);
+      if (ss.length) { x.subsBy[m.client] = ss; x.activeSub[m.client] = ss.find(function (r) { return r.is_active; }) || null; }
+      else { delete x.subsBy[m.client]; delete x.activeSub[m.client]; }
+    } else if (t === 'visits') {
+      var vs = without(x.visitsBy[m.client] || [], id);
+      if (vs.length) { x.visitsBy[m.client] = vs; x.lastVisit[m.client] = vs[0].visit_date; }
+      else { delete x.visitsBy[m.client]; delete x.lastVisit[m.client]; }
+    } else if (t === 'txns' && m.pay) {
+      x.payBy[m.client] = round2((x.payBy[m.client] || 0) - m.pay);
+    }
+  }
+  function ixAdd(x, t, r) {
+    var m = { client: r.client };
+    if (DAY_FIELD[t]) {
+      var day = r[DAY_FIELD[t]]; m.day = day;
+      var bt = x.days[t], b = bt[day] || (bt[day] = { n: 0, rows: nul() });
+      b.rows[r.id] = r; b.n++;
+    }
+    if (t === 'subs') {
+      x.subsBy[r.client] = insertSorted(x.subsBy[r.client], r, cmpSub);
+      x.activeSub[r.client] = x.subsBy[r.client].find(function (s) { return s.is_active; }) || null;
+    } else if (t === 'visits') {
+      x.visitsBy[r.client] = insertSorted(x.visitsBy[r.client], r, cmpVisit);
+      x.lastVisit[r.client] = x.visitsBy[r.client][0].visit_date;
+    } else if (t === 'txns' && r.txn_type === 'payment' && r.client) {
+      m.pay = r.amount; x.payBy[r.client] = round2((x.payBy[r.client] || 0) + r.amount);
+    }
+    x.meta[t][r.id] = m;
+  }
+  /* put()/del() hook. A row changed in place before put() is fine: ixRemove works from the snapshot taken at index time.
+     Tables nothing is derived from (audit, users, clients, products, measurements) leave the indexes alone. */
+  function touched(t, id, rec) {
+    rev++;
+    if (!X || !X.meta[t]) return;
+    ixRemove(X, t, id);
+    if (rec) ixAdd(X, t, rec);
+  }
+  function buildIdx() {
+    var x = { meta: nul(), days: nul(), subsBy: nul(), visitsBy: nul(), lastVisit: nul(), activeSub: nul(), payBy: nul() };
+    ['subs', 'visits', 'txns', 'sales', 'expenses'].forEach(function (t) { x.meta[t] = nul(); x.days[t] = nul(); });
+    Object.keys(S.subs).forEach(function (k) { var r = S.subs[k]; (x.subsBy[r.client] || (x.subsBy[r.client] = [])).push(r); x.meta.subs[r.id] = { client: r.client }; });
+    Object.keys(x.subsBy).forEach(function (k) {
+      x.subsBy[k].sort(cmpSub);
+      x.activeSub[k] = x.subsBy[k].find(function (s) { return s.is_active; }) || null;
+    });
+    Object.keys(S.visits).forEach(function (k) {
+      var r = S.visits[k]; (x.visitsBy[r.client] || (x.visitsBy[r.client] = [])).push(r);
+      var b = x.days.visits[r.visit_date] || (x.days.visits[r.visit_date] = { n: 0, rows: nul() });
+      b.rows[r.id] = r; b.n++; x.meta.visits[r.id] = { client: r.client, day: r.visit_date };
+    });
+    Object.keys(x.visitsBy).forEach(function (k) { x.visitsBy[k].sort(cmpVisit); x.lastVisit[k] = x.visitsBy[k][0].visit_date; });
+    ['txns', 'sales', 'expenses'].forEach(function (t) {
+      Object.keys(S[t]).forEach(function (k) {
+        var r = S[t][k], day = r[DAY_FIELD[t]], m = { client: r.client, day: day };
+        var b = x.days[t][day] || (x.days[t][day] = { n: 0, rows: nul() });
+        b.rows[r.id] = r; b.n++;
+        if (t === 'txns' && r.txn_type === 'payment' && r.client) { m.pay = r.amount; x.payBy[r.client] = round2((x.payBy[r.client] || 0) + r.amount); }
+        x.meta[t][r.id] = m;
       });
-      activeSub[k] = subsBy[k].find(function (s) { return s.is_active; }) || null;
     });
-    values('visits').forEach(function (v) {
-      (visitsBy[v.client] || (visitsBy[v.client] = [])).push(v);
-      byDate[v.visit_date] = (byDate[v.visit_date] || 0) + 1;
-    });
-    Object.keys(visitsBy).forEach(function (k) {
-      visitsBy[k].sort(function (a, b) { return (b.visit_date + b.visit_time).localeCompare(a.visit_date + a.visit_time); });
-      lastVisit[k] = visitsBy[k][0].visit_date;
-    });
-    values('txns').forEach(function (t) {
-      if (t.txn_type === 'payment' && t.client) payBy[t.client] = (payBy[t.client] || 0) + t.amount;
-    });
-    idxCache = { subsBy: subsBy, activeSub: activeSub, visitsBy: visitsBy, lastVisit: lastVisit, payBy: payBy, byDate: byDate };
-    return idxCache;
+    return x;
+  }
+  function idx() { return X || (X = buildIdx()); }
+  /* a from-scratch copy of the indexes, for tests: it must always equal what put()/del() maintained */
+  function rebuiltIdx() { return buildIdx(); }
+  /* rows of a date-keyed table (visits, txns, sales, expenses) on one day, without scanning the history */
+  function byDay(t, date) {
+    if (!DAY_FIELD[t]) throw new AppError('Unknown table.');
+    var b = idx().days[t][date]; if (!b) return [];
+    return Object.keys(b.rows).map(function (k) { return b.rows[k]; });
+  }
+  function dayCount(t, date) { var b = idx().days[t][date]; return b ? b.n : 0; }
+  /* every row dated in the month ym (YYYY-MM) */
+  function byMonth(t, ym) {
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), out = [];
+    for (var d = 1; d <= last; d++) {
+      var b = idx().days[t][ym + '-' + String(d).padStart(2, '0')];
+      if (b) Object.keys(b.rows).forEach(function (k) { out.push(b.rows[k]); });
+    }
+    return out;
   }
 
   /* ---------- subscription and member status rules ---------- */
@@ -422,7 +504,10 @@ var GYM = (function () {
     var s = String(p == null ? '' : p).trim();
     return s ? s : null;
   }
-  function phoneKey(p) { return String(p || '').replace(/\D/g, ''); }
+  /* one rule for "is this the same phone number": digits only, the last 9 when there are 9 or more, so
+     +998 90 123 45 67, 998901234567 and 90 123 45 67 are one number. The server can share it later. */
+  function phoneKey(p) { var d = String(p == null ? '' : p).replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : d; }
+  function phoneDigits(p) { return String(p || '').replace(/\D/g, ''); }
   function getClient(id) { var c = S.clients[id]; if (!c) throw new AppError('Member not found.'); return c; }
   function normDays(days) {
     var arr = Array.isArray(days) ? days : String(days || '').split(',');
@@ -777,8 +862,7 @@ var GYM = (function () {
     var tot = { payments: 0, income: 0, sales: 0, expenses: 0 };
     var daily = {};
     function day(d) { return daily[d] || (daily[d] = { d: d, revenue: 0, expense: 0 }); }
-    values('txns').forEach(function (t) {
-      if (t.d.slice(0, 7) !== ym) return;
+    byMonth('txns', ym).forEach(function (t) {
       if (t.txn_type === 'payment') {
         tot.payments += t.amount; day(t.d).revenue += t.amount;
         income.push({ id: t.id, kind: 'payment', d: t.d, at: t.created_at, label: 'Payment: ' + t.category, who: clientName(t.client), amount: t.amount, note: t.note });
@@ -787,14 +871,12 @@ var GYM = (function () {
         income.push({ id: t.id, kind: 'income', d: t.d, at: t.created_at, label: 'Income: ' + t.category, who: '', amount: t.amount, note: t.note });
       }
     });
-    values('sales').forEach(function (s) {
-      if (s.d.slice(0, 7) !== ym) return;
+    byMonth('sales', ym).forEach(function (s) {
       tot.sales += s.total; day(s.d).revenue += s.total;
       income.push({ id: s.id, kind: 'sale', d: s.d, at: s.created_at, label: 'Shop: ' + s.product_name + ' x' + s.qty, who: clientName(s.client), amount: s.total, note: '' });
     });
     var byCat = {};
-    values('expenses').forEach(function (e) {
-      if (e.date.slice(0, 7) !== ym) return;
+    byMonth('expenses', ym).forEach(function (e) {
       tot.expenses += e.amount; day(e.date).expense += e.amount;
       byCat[e.category] = (byCat[e.category] || 0) + e.amount;
       expenses.push(e);
@@ -825,7 +907,7 @@ var GYM = (function () {
       return { c: c, status: clientStatus(c, today), sub: sub, remaining: sub ? subRemaining(sub, today) : null, last: I.lastVisit[c.id] || null };
     });
     if (q) rows = rows.filter(function (r) {
-      return r.c.name.toLowerCase().indexOf(q) >= 0 || (r.c.phone || '').toLowerCase().indexOf(q) >= 0 || (qd && phoneKey(r.c.phone).indexOf(qd) >= 0);
+      return r.c.name.toLowerCase().indexOf(q) >= 0 || (r.c.phone || '').toLowerCase().indexOf(q) >= 0 || (qd && phoneDigits(r.c.phone).indexOf(qd) >= 0);
     });
     var counts = { all: rows.length, active: 0, frozen: 0, expired: 0 };
     rows.forEach(function (r) { counts[r.status]++; });
@@ -854,16 +936,16 @@ var GYM = (function () {
       }
     });
     expiring.sort(function (a, b) { return a.urgency - b.urgency; });
-    var todays = values('visits').filter(function (v) { return v.visit_date === today; }).sort(function (a, b) { return b.visit_time.localeCompare(a.visit_time); });
+    var todays = byDay('visits', today).sort(function (a, b) { return b.visit_time.localeCompare(a.visit_time); });
     var series = [];
-    for (var i = 6; i >= 0; i--) { var d = addDays(today, -i); series.push({ d: d, label: dowOf(d), value: I.byDate[d] || 0 }); }
+    for (var i = 6; i >= 0; i--) { var d = addDays(today, -i); series.push({ d: d, label: dowOf(d), value: dayCount('visits', d) }); }
     var fm = financeMonth(today.slice(0, 7));
     return { today: today, counts: counts, debt: round2(debt), expiring: expiring, todays: todays, series: series, month: fm.totals };
   }
   function attendanceSeries(days) {
     requireStaff();
     var today = now().date; var I = idx(); var out = [];
-    for (var i = days - 1; i >= 0; i--) { var d = addDays(today, -i); out.push({ d: d, label: d.slice(8, 10), value: I.byDate[d] || 0 }); }
+    for (var i = days - 1; i >= 0; i--) { var d = addDays(today, -i); out.push({ d: d, label: d.slice(8, 10), value: dayCount('visits', d) }); }
     return out;
   }
   function newMembers(ym) {
@@ -927,7 +1009,8 @@ var GYM = (function () {
   function auditHidden(r, owners) {
     if (r.action === 'OWNER_PROMOTED' || owners[String(r.by || '').toLowerCase()]) return true;
     var d = String(r.detail || '');
-    if (r.action === 'LOGIN_FAILED') return !!owners[d.replace(/^Username:\s*/i, '').trim().toLowerCase()];
+    /* "Username: bek" or, when the server folds repeats, "Username: bek (3 attempts)" */
+    if (r.action === 'LOGIN_FAILED') return !!owners[d.replace(/^Username:\s*/i, '').replace(/\s*\(\d+ attempts?\)\s*$/i, '').trim().toLowerCase()];
     if (!NAMED_FIRST[r.action]) return false;
     if (owners[d.split(/[\s:]/)[0].toLowerCase()]) return true;
     return (r.action === 'USER_ADDED' && /\(owner\)$/.test(d)) || (r.action === 'ROLE_CHANGED' && /\bto owner$|: owner to /.test(d));
@@ -946,9 +1029,9 @@ var GYM = (function () {
     var days = []; var visitsTotal = 0; var uniq = {};
     for (var d = 1; d <= lastDay; d++) {
       var ds = ym + '-' + String(d).padStart(2, '0');
-      var cnt = I.byDate[ds] || 0; visitsTotal += cnt; days.push({ d: ds, dow: dowOf(ds), count: cnt });
+      var cnt = dayCount('visits', ds); visitsTotal += cnt; days.push({ d: ds, dow: dowOf(ds), count: cnt });
     }
-    values('visits').forEach(function (v) { if (v.visit_date.slice(0, 7) === ym) uniq[v.client] = 1; });
+    byMonth('visits', ym).forEach(function (v) { uniq[v.client] = 1; });
     var payments = fm.income.filter(function (r) { return r.kind === 'payment'; }).slice().reverse();
     return {
       ym: ym, first: first, days: days, payments: payments, fm: fm,
@@ -1078,7 +1161,7 @@ var GYM = (function () {
     AppError: AppError, Store: Store, TABLES: TABLES, SHARDED: SHARDED, WEEK: WEEK, ROLES: ROLES,
     EXPENSE_CATS: EXPENSE_CATS, INCOME_CATS: INCOME_CATS, PAY_CATS: PAY_CATS,
     S: function () { return S; }, rev: function () { return rev; }, values: values, loadState: loadState,
-    applyRemote: applyRemote, shardItems: shardItems, allDocPaths: allDocPaths, SHARD_OF: function (t) { return !!SHARDED[t]; },
+    _put: put, _del: del, byDay: byDay, byMonth: byMonth, phoneKey: phoneKey, rebuiltIdx: rebuiltIdx, indexes: idx, applyRemote: applyRemote, shardItems: shardItems, allDocPaths: allDocPaths, SHARD_OF: function (t) { return !!SHARDED[t]; },
     now: now, setClock: setClock, addDays: addDays, diffDays: diffDays, dowOf: dowOf, isDate: isDate,
     fmtDate: fmtDate, fmtDT: fmtDT, fmtMoney: fmtMoney, monthLabel: monthLabel, monthsBetween: monthsBetween, uid: uid,
     me: me, isStaff: isStaff, isOwner: isOwner, rolesFor: rolesFor, OWNER_ROLE: OWNER_ROLE, login: login, logout: logout, restoreSession: restoreSession, setSessionUser: setSessionUser,requireUser: requireUser, requireStaff: requireStaff,

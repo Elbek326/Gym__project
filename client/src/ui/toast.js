@@ -6,6 +6,8 @@ export function toast(msg, type) {
   var box = $('#toasts'); var el = document.createElement('div');
   el.className = 'toast' + (type === 'err' ? ' err' : type === 'ok' ? ' ok' : '');
   el.innerHTML = '<i></i><span>' + esc(msg) + '</span>';
+  if (type === 'err') { el.setAttribute('role', 'alert'); el.setAttribute('aria-live', 'assertive'); }   /* an error interrupts the screen reader; the rest wait their turn (#toasts is the polite region) */
+
   box.appendChild(el);
   setTimeout(function () { el.remove(); }, type === 'err' ? 6500 : 3800);
 }

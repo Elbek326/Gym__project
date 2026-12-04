@@ -150,3 +150,16 @@ describe('backup and restore', () => {
     expect(GYM.S().users.u_owner).toBeTruthy();
   });
 });
+
+describe('owner login failures with a repeat count', () => {
+  it('an admin does not see "Username: <owner> (N attempts)", but sees other folded failures', () => {
+    audit('LOGIN_FAILED', 'Username: Boss (3 attempts)', 'anonymous');
+    audit('LOGIN_FAILED', 'Username: chief (1 attempt)', 'anonymous');
+    audit('LOGIN_FAILED', 'Username: manager (4 attempts)', 'anonymous');
+    GYM.loadState(GYM.S());
+    signInAs('u_admin');
+    expect(GYM.listAudit().map((r) => r.detail)).toEqual(['Username: manager (4 attempts)']);
+    signInAs('u_owner');
+    expect(GYM.listAudit()).toHaveLength(3);
+  });
+});

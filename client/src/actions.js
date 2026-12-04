@@ -4,10 +4,11 @@ import { refreshAuditList } from './pages/audit.js';
 import { openMemberForm, planFields, readPlan, refreshMemberList, wirePlan } from './pages/members.js';
 import { openEnroll } from './face/enroll.js';
 import { aboutGym } from './gym-info.js';
-import { foldCamera, retryCamera, toggleCamera } from './face/watcher.js';
+import { foldCamera, refreshFaces, retryCamera, toggleCamera } from './face/watcher.js';
 import { closePanel, markAllRead, toggleBell } from './notify.js';
 import { exportDaily, openDayPass } from './pages/daily.js';
 import { hooks, ui } from './state.js';
+import { loadTelegramLine } from './pages/member.js';
 import { csvText, downloadFile, saveXlsx } from './ui/export.js';
 import { $, esc } from './ui/html.js';
 import { confirmBox, openModal } from './ui/modal.js';
@@ -60,6 +61,22 @@ export const ACT = {
     var c = memberById(el.dataset.id);
     if (await confirmBox({ title: 'Delete face data', html: tpl('Delete the saved face data of {0}? They can be enrolled again later.', [c.name]), confirm: 'Delete face data', danger: true })) {
       try { await api.del(mpath(c.id, '/face')); toast('Face data deleted'); render(); } catch (e) { fail(e); }
+    }
+  },
+  faceLearnedClear: async function (el) {
+    var c = memberById(el.dataset.id);
+    if (await confirmBox({ title: 'Clear learned views?', html: tpl('Remove the face views the camera has learned for {0}? The enrolment shots stay.', [c.name]), confirm: 'Clear learned views', danger: true })) {
+      try {
+        var r = await api.del(mpath(c.id, '/face/learned')), n = (r && r.removed) | 0;
+        toast('Cleared ' + n + (n === 1 ? ' learned view' : ' learned views'), 'ok');
+        refreshFaces({ full: true });   /* the background camera drops them at once */
+      } catch (e) { fail(e); }
+    }
+  },
+  tgUnlink: async function (el) {
+    var c = memberById(el.dataset.id);
+    if (await confirmBox({ title: 'Unlink Telegram', html: tpl('Unlink the Telegram account of {0}? They will have to link it again from the bot.', [c.name]), confirm: 'Unlink', danger: true })) {
+      try { await api.del(mpath(c.id, '/telegram')); toast('Telegram unlinked', 'ok'); loadTelegramLine(c.id); } catch (e) { fail(e); }
     }
   },
   logout: function () { doLogout(); },

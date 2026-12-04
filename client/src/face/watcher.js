@@ -2,7 +2,7 @@ import G from '../core/gym.js';
 import { api, enc } from '../api.js';
 import { PREFS, savePrefs } from '../prefs.js';
 import { hooks, session, ui } from '../state.js';
-import { noteLocalCheckin } from '../notify.js';
+import { noteLocalCheckin, refreshArrivals } from '../notify.js';
 import { $, esc } from '../ui/html.js';
 import { ic } from '../ui/icons.js';
 import { toast } from '../ui/toast.js';
@@ -20,10 +20,12 @@ const COOLDOWN = 60000;     /* the same member is not sent again for this long *
 const RELOAD_MS = 60000;    /* the enrolled faces are fetched again this often while the camera runs */
 const NO_FACE_MS = 1000;    /* no face for longer than this empties the averaging buffer */
 const AVG_FRAMES = 3;       /* descriptors of this many recent single-face frames are averaged */
-const LEARN_DIST = 1.0;     /* a check-in this sure of the member (cos 0.5, euclidean on unit vectors) teaches the server the new view (see learn below) */
+const LEARN_DIST = 0.8;     /* a check-in this sure of the member (cos 0.68, euclidean on unit vectors) teaches the server the new view (see learn below) */
+const LEARN_MARGIN = 0.2;   /* ... and only when the runner-up is at least this much further away than the member */
+const EPOCH = '1970-01-01T00:00:00.000Z';   /* "everything changed since": the first load goes through ?since= too, so the reply carries the server's clock */
 const MIN_FACE = 0.08;      /* faces narrower than this share of the frame width are background people and are ignored */
 
-var S = { token: 0, starting: false, stream: null, timer: null, reloadTimer: null, faces: [], ready: false, folded: false, cool: new Map(), done: new Map(), errSeen: new Map(), guard: null, curBox: null, stab: createStabilizer(), buf: [], lastFace: 0, status: '', diag: '', camError: null, note: '', audio: null, built: false };
+var S = { token: 0, starting: false, stream: null, timer: null, reloadTimer: null, faces: [], facesAt: null, facesP: Promise.resolve(), ready: false, folded: false, cool: new Map(), done: new Map(), errSeen: new Map(), guard: null, curBox: null, stab: createStabilizer(), buf: [], lastFace: 0, status: '', diag: '', camError: null, note: '', audio: null, built: false };
 
 /* the person at the keyboard may use the camera: staff only, and only when they switched it on */
 function wanted() { return !!(session.user && G.isStaff(session.user) && PREFS.faceCam); }
@@ -61,14 +63,37 @@ function stop() {
   S.token++; S.starting = false; clearTimeout(S.timer); S.timer = null; clearInterval(S.reloadTimer); S.reloadTimer = null;
   stopCamera(S.stream, $('#fcam-video')); S.stream = null; S.ready = false;
   S.status = ''; S.diag = ''; S.camError = null; S.note = ''; S.stab.reset(); S.buf = [];
+  S.faces = []; S.facesAt = null;   /* the next start loads the list in full again (another user may be signed in) */
   /* the cooldown list is kept: switching the camera off and on does not re-send the person standing there */
 }
 
-/* the enrolled faces (id, name, image, descriptors) used for matching; also called right after an enrolment */
-export async function refreshFaces() {
+/* the enrolled faces (id, name, descriptors) used for matching; also called right after an enrolment or a learned view.
+   The list is incremental: GET /api/faces?since=<the server's last "now"> answers { now, rows: [changed members], ids: [every enrolled id] }.
+   Changed rows replace theirs (the mean of the shots is computed again for those only), members missing from ids are dropped.
+   Any other shape (an older server answers a plain array) falls back to the full list. Calls queue, so two refreshes never interleave.
+   opts.full = ignore the last "now" (after the learned views were cleared). */
+export function refreshFaces(opts) {
+  S.facesP = S.facesP.then(function () { return loadFaces(opts); }, function () { return loadFaces(opts); });
+  return S.facesP;
+}
+async function loadFaces(opts) {
   if (!wanted()) return;
-  try { S.faces = prepareMembers(await api.get('/api/faces')); }   /* the mean of each member's shots is computed here, once */
-  catch (e) { /* keep the old list; try again in a minute */ }
+  var my = S.token;
+  try {
+    var full = !!(opts && opts.full) || !S.facesAt || !S.faces.length && !S.facesAt;
+    var r = await api.get('/api/faces?since=' + enc(full ? EPOCH : S.facesAt));
+    if (my !== S.token) return;
+    if (r && !Array.isArray(r) && typeof r.now === 'string' && Array.isArray(r.rows) && Array.isArray(r.ids)) {
+      var keep = new Set(r.ids), changed = new Map(prepareMembers(r.rows).map(function (m) { return [m.id, m]; }));
+      var next = full ? [] : S.faces.filter(function (m) { return keep.has(m.id) && !changed.has(m.id); });
+      changed.forEach(function (m) { if (keep.has(m.id)) next.push(m); });
+      S.faces = next; S.facesAt = r.now;
+    } else {
+      var all = Array.isArray(r) ? r : await api.get('/api/faces');   /* not the expected shape: the whole list, and no "now" to build on */
+      if (my !== S.token) return;
+      S.faces = prepareMembers(all); S.facesAt = null;
+    }
+  } catch (e) { /* keep the old list; try again in a minute */ }
   drawStatus();
 }
 
@@ -150,13 +175,13 @@ async function fire(id, sure) {
   if ((S.cool.get(id) || 0) > now) return;
   S.cool.set(id, now + COOLDOWN);
   S.guard = { id: id, until: now + COOLDOWN, box: S.curBox };
-  learn(id, sure);   /* once per cooldown, so at most once per check-in */
   try {
     var r = await api.post('/api/members/' + enc(id) + '/checkin', { source: 'face' });
     noteLocalCheckin(id);
+    learn(id, sure);   /* only a check-in the server accepted teaches it a view; a refusal never does */
     var left = r.sub.sub_type === 'sessions' ? r.remaining + (r.remaining === 1 ? ' session left' : ' sessions left') : r.remaining + (r.remaining === 1 ? ' day left' : ' days left');
     toast(who.name + ' came — ' + left, 'ok'); beep(true);
-    if (ui.route.page === 'daily' && hooks.render) hooks.render();   /* the arrivals list shows the new visit */
+    refreshArrivals();   /* the dashboard and the arrivals list show the new visit; the poll will not draw it a second time */
   } catch (e) {
     if (e && e.signedOut) return;
     var msg = e && e.message ? e.message : 'Something went wrong.';
@@ -173,11 +198,12 @@ async function fire(id, sure) {
   S.stab.reset(); S.buf = [];
 }
 
-/* self-learning: a confident match (close and clearly ahead of the runner-up) sends its smoothed descriptor to the server, which
-   keeps it as one more view of the member (enrolment shots stay untouched, near-duplicates are skipped, 20 views at most).
-   Fire and forget: a failure only means this view is not learned. After a successful add the face list is fetched again. */
+/* self-learning: a very confident match (close, and clearly ahead of the runner-up) that the server let in sends its smoothed
+   descriptor, which the server may keep as one more view of the member (enrolment shots stay untouched). The server answers
+   { added: false, reason: 'far' | 'ambiguous' | 'daily' } when it declines: that is normal and silent.
+   Fire and forget: a failure only means this view is not learned. After an add only the changed member is fetched again. */
 function learn(id, sure) {
-  if (!sure || !sure.descriptor || !(sure.distance < LEARN_DIST) || !(sure.margin >= MARGIN)) return;
+  if (!sure || !sure.descriptor || !(sure.distance < LEARN_DIST) || !(sure.margin >= LEARN_MARGIN)) return;
   api.post('/api/members/' + enc(id) + '/face/learn', { descriptor: sure.descriptor })
     .then(function (r) { if (r && r.added) refreshFaces(); }, function () { /* not learned this time */ });
 }

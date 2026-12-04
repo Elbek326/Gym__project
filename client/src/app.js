@@ -1,7 +1,7 @@
 import { ACT } from './actions.js';
 import G from './core/gym.js';
 import I18N from './i18n/i18n.js';
-import { api, enc, net, qs } from './api.js';
+import { api, enc, forgetResponses, net, qs } from './api.js';
 import { stopAllCameras } from './face/camera.js';
 import { syncWatcher } from './face/watcher.js';
 import { noteLocalCheckin, syncNotify } from './notify.js';
@@ -13,7 +13,7 @@ import { tg, tgInit } from './tg.js';
 import { hooks, modals, session, ui } from './state.js';
 import { $, $$, esc } from './ui/html.js';
 import { ic, plateLogo } from './ui/icons.js';
-import { confirmBox } from './ui/modal.js';
+import { confirmBox, syncInert } from './ui/modal.js';
 import { avatar } from './ui/parts.js';
 import { fail, toast } from './ui/toast.js';
 import { lt, tpl } from './ui/tr.js';
@@ -123,8 +123,16 @@ function syncMenuBtn() {
   b.setAttribute('aria-expanded', on);
   b.setAttribute('aria-label', on === 'true' ? 'Close menu' : 'Open menu');
 }
-function openDrawer() { $('#side').classList.add('open'); $('#scrim').classList.add('on'); syncMenuBtn(); }
-function closeDrawer() { $('#side').classList.remove('open'); $('#scrim').classList.remove('on'); syncMenuBtn(); }
+/* opening moves focus into the drawer (its first button or field); closing hands it back to the menu button */
+function openDrawer() {
+  $('#side').classList.add('open'); $('#scrim').classList.add('on'); syncMenuBtn();
+  var f = $('#side').querySelector('button:not([disabled]), input:not([disabled]), a[href]'); if (f) f.focus();
+}
+function closeDrawer() {
+  var was = drawerOpen();
+  $('#side').classList.remove('open'); $('#scrim').classList.remove('on'); syncMenuBtn();
+  if (was) $('#menu-btn').focus();
+}
 function applySide() { $('#app').classList.toggle('nav-hidden', PREFS.side === 'hidden'); syncMenuBtn(); }
 function toggleSide() {
   if (isNarrow()) { if (drawerOpen()) closeDrawer(); else openDrawer(); return; }
@@ -196,9 +204,9 @@ function enterApp() {
 }
 /* back to the login screen: after sign-out, a restore, or a session that ended */
 function leaveApp() {
-  session.user = null; syncWatcher(); syncNotify(); stopAllCameras();   /* no camera stays on after sign-out, even one inside a modal that is removed below */
+  session.user = null; forgetResponses(); syncWatcher(); syncNotify(); stopAllCameras();   /* no camera stays on after sign-out, even one inside a modal that is removed below */
   renderSeq++; shownKey = null; ui.data = null;
-  modals.slice().forEach(function (w) { w.remove(); }); modals.length = 0;
+  modals.slice().forEach(function (w) { w.remove(); }); modals.length = 0; syncInert();
   $('#qci-q').value = ''; $('#qci-list').innerHTML = '';
   showLogin();
 }
@@ -208,9 +216,18 @@ function doLogout() {
   else api.post('/api/auth/logout').catch(function () { /* the server session is gone or unreachable; the screen is signed out either way */ });
   leaveApp();
 }
+const TG_EXPIRED = 'Telegram session expired. Close this window and open it again from the bot.';
 net.onUnauthorized = function () {
   if (!session.user) return false;   /* a failed sign-in attempt is not a lost session */
-  leaveApp(); toast('Please sign in first.', 'err'); return true;
+  leaveApp();
+  if (tg.initData) {
+    /* the Mini App's launch data only lives 2 hours: ask the server why we were refused, and if that is the reason say so plainly */
+    api.get('/api/auth/me').then(function (m) {
+      if (m && m.tg === 'invalid') showTgBlocked(TG_EXPIRED); else toast('Please sign in first.', 'err');
+    }, function () { toast('Please sign in first.', 'err'); });
+    return true;
+  }
+  toast('Please sign in first.', 'err'); return true;
 };
 net.onStatus = updateSync;
 
@@ -235,7 +252,7 @@ async function runQuick() {
   var rows = d.items.slice(0, 6);
   host.innerHTML = rows.length ? rows.map(function (r) {
     var cls = r.status === 'active' ? 'dot-ok' : r.status === 'frozen' ? 'dot-frozen' : 'dot-bad';
-    return '<div class="qci-item"><span class="tile" style="border:0;background:none;padding:0"><span class="cap"><i class="' + cls + '"></i></span></span><span class="n" title="' + esc(r.c.name) + '">' + esc(r.c.name) + '</span><button class="btn btn-sm" data-act="checkin" data-id="' + esc(r.c.id) + '"' + (r.status !== 'active' ? ' disabled' : '') + '>In</button></div>';
+    return '<div class="qci-item"><span class="tile" style="border:0;background:none;padding:0"><span class="cap"><i class="' + cls + '"></i></span></span><span class="n" title="' + esc(r.c.name) + '">' + esc(r.c.name) + '</span><button class="btn btn-sm" data-act="checkin" data-id="' + esc(r.c.id) + '" aria-label="Check in ' + esc(r.c.name) + '"' + (r.status !== 'active' ? ' disabled' : '') + '>In</button></div>';
   }).join('') : '<div class="small" style="color:var(--side-ink-2);padding:4px 6px">No match</div>';
 }
 
@@ -270,7 +287,7 @@ document.addEventListener('change', function (e) {
     else if (k === 'restoreFile') {
       var f = el.files[0]; el.value = ''; if (!f) return;
       f.text().then(function (text) {
-        return confirmBox({ title: 'Restore backup', html: tpl('Replace {0} with the contents of {1}? This cannot be undone. Download a backup first if you are not sure.', [lt('all current data'), f.name]), confirm: 'Replace everything', danger: true }).then(async function (ok) {
+        return confirmBox({ title: 'Restore backup', html: tpl('Replace {0} with the contents of {1}? This cannot be undone. Everyone will be signed out. Faces and Telegram links are kept for members who exist in the backup, and removed for those who do not. Download a backup first if you are not sure.', [lt('all current data'), f.name]), confirm: 'Replace everything', danger: true }).then(async function (ok) {
           if (!ok) return;
           await api.post('/api/admin/backup/restore', { text: text });   /* the server ends every session, ours too */
           leaveApp(); toast('Backup restored. Please sign in again.');
@@ -320,7 +337,7 @@ export async function boot() {
   var offline = null, state = null;
   try { var me = await api.get('/api/auth/me'); session.user = me.user; state = me.tg; } catch (e) { offline = e; }
   if (session.user) enterApp();
-  else if (tg.active && !offline && (!tg.initData || state === 'invalid')) showTgBlocked(tg.initData ? 'Telegram session expired. Close this window and open it again from the bot.' : 'Open this from the Telegram bot.');
+  else if (tg.active && !offline && (!tg.initData || state === 'invalid')) showTgBlocked(tg.initData ? TG_EXPIRED : 'Open this from the Telegram bot.');
   else {
     showLogin();
     if (offline) { $('#login-err').textContent = offline.message; $('#login-err').hidden = false; }

@@ -429,6 +429,24 @@ import I18N from './i18n.js';
 
   /* weekday abbreviation lists inside text such as "Tue: 4" handled above; chart labels like "5" stay as they are */
 
+  /* wave 2: Telegram link on the profile, learned faces, accessibility labels, server and Face ID messages */
+  pat(/^Check in (.+)$/, function (m) { return m[1] + " ni kirgizish"; });
+  pat(/^Cleared (\d+) learned views?$/, function (m) { return m[1] + " ta o'rganilgan ko'rinish tozalandi"; });
+  pat(/^Model (.+) not found \((\d+)\)$/, function (m) { return "Model " + m[1] + " topilmadi (" + m[2] + ")"; });
+  pat(/^Telegram: (.+)$/, function (m, T) { return "Telegram: " + T(m[1]); });   /* a server message that carries Telegram's own description */
+  add({
+    "Something went wrong.": "Xatolik yuz berdi.", "General": "Umumiy",
+    "Blocked by the site security policy (CSP). Reload the page with Ctrl+F5.": "Sayt xavfsizlik siyosati (CSP) tomonidan bloklandi. Sahifani Ctrl+F5 bilan qayta yuklang.",
+    "Network error while downloading the face models.": "Yuz modellarini yuklab olishda tarmoq xatosi.",
+    "The face engine is not loaded.": "Yuz tanish moduli yuklanmagan.",
+    "Month must look like 2026-10.": "Oy 2026-10 ko'rinishida bo'lishi kerak.",
+    "Send the request as JSON.": "So'rovni JSON ko'rinishida yuboring.",
+    "Unknown report.": "Noma'lum hisobot.",
+    "Telegram:": "Telegram:", "Linked": "ulangan", "Not linked": "ulanmagan", "Unlink": "Uzish", "Unlink Telegram": "Telegramni uzish",
+    "Telegram unlinked": "Telegram uzildi",
+    "Clear learned views": "O'rganilgan ko'rinishlarni tozalash", "Clear learned views?": "O'rganilgan ko'rinishlar tozalansinmi?"
+  });
+
   /* text fragments around bold names (login note, confirm boxes use TPL below) */
   add({
     "Choose photo": "Rasm tanlash",
@@ -450,8 +468,10 @@ import I18N from './i18n.js';
   TP["Delete the saved face data of {0}? They can be enrolled again later."] = "{0} ning saqlangan yuz ma'lumoti o'chirilsinmi? Keyinroq qayta ro'yxatga olish mumkin.";
   TP["Delete {0}? Past sales stay in the records."] = "{0} o'chirilsinmi? O'tgan sotuvlar yozuvlarda qoladi.";
   TP["Delete the account {0}?"] = "{0} hisobi o'chirilsinmi?";
-  TP["Replace {0} with the contents of {1}? This cannot be undone. Download a backup first if you are not sure."] =
-    "{0} {1} faylidagi ma'lumotlarga almashtirilsinmi? Buni qaytarib bo'lmaydi. Ishonchingiz komil bo'lmasa, avval zaxira nusxa yuklab oling.";
+  TP["Replace {0} with the contents of {1}? This cannot be undone. Everyone will be signed out. Faces and Telegram links are kept for members who exist in the backup, and removed for those who do not. Download a backup first if you are not sure."] =
+    "{0} {1} faylidagi ma'lumotlarga almashtirilsinmi? Buni qaytarib bo'lmaydi. Hamma tizimdan chiqariladi. Zaxiradagi a'zolarning yuz ma'lumotlari va Telegram ulanishlari saqlanadi, zaxirada yo'q a'zolarniki o'chiriladi. Ishonchingiz komil bo'lmasa, avval zaxira nusxa yuklab oling.";
+  TP["Unlink the Telegram account of {0}? They will have to link it again from the bot."] = "{0} ning Telegram hisobi uzilsinmi? U botdan qayta ulashi kerak bo'ladi.";
+  TP["Remove the face views the camera has learned for {0}? The enrolment shots stay."] = "{0} uchun kamera o'rgangan ko'rinishlar o'chirilsinmi? Ro'yxatga olingan kadrlar saqlanadi.";
   TP["Current debt: {0}. A payment lowers the debt and never takes it below zero."] = "Joriy qarz: {0}. To'lov qarzni kamaytiradi, lekin noldan pastga tushirmaydi.";
   D["all current data"] = "barcha joriy ma'lumotlar";
 })();

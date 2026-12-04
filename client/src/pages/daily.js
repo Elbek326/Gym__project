@@ -11,7 +11,11 @@ import { toast } from '../ui/toast.js';
 
 /* ===== Today's arrivals: members who checked in on a day, and day-pass guests who paid for one visit =====
    GET /api/daily?date=YYYY-MM-DD (the date is optional: empty = today). The page is refreshed after every check-in. */
-export function loadDaily() { return api.get('/api/daily' + qs({ date: ui.daily.date })); }
+export function loadDaily() {
+  var p = ui.dailyPre; ui.dailyPre = null;   /* used at most once, and only while fresh */
+  if (p && Date.now() - p.at < 5000 && (!ui.daily.date || ui.daily.date === p.data.date)) return Promise.resolve(p.data);
+  return api.get('/api/daily' + qs({ date: ui.daily.date }));
+}
 
 /* why the entrance camera did not let a recognised member in (the server's `reason` codes) */
 var DENY = { frozen: 'Frozen', no_plan: 'Without a plan', finished: 'Plan ended', expired: 'Membership expired', not_training_day: 'Not a training day', not_started: 'Plan not started' };

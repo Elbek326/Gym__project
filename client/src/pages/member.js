@@ -23,6 +23,26 @@ export async function loadMember() {
   if (r[0]) r[0].face = r[1];
   return r[0];
 }
+/* the Telegram link line (staff only), filled in after the profile is on screen so a slow or missing endpoint never holds the page back */
+function tgLineHtml(r, id) {
+  if (!r || typeof r.linked !== 'boolean') return '';
+  var when = r.linked && r.linked_at ? ' (' + G.fmtDate(String(r.linked_at).slice(0, 10)) + ')' : '';
+  return '<span class="muted">Telegram:</span> <b>' + (r.linked ? 'Linked' : 'Not linked') + '</b>' + (when ? '<span class="muted">' + esc(when) + '</span>' : '') +
+    (r.linked ? ' <button type="button" class="btn btn-sm" data-act="tgUnlink" data-id="' + esc(id) + '">Unlink</button>' : '');
+}
+export async function loadTelegramLine(id) {
+  var el = document.getElementById('tg-link');
+  if (!el || el.dataset.id !== id) return;
+  var html = '';
+  try { html = tgLineHtml(await api.get('/api/members/' + enc(id) + '/telegram'), id); } catch (e) { html = ''; }   /* 404 or an error: show nothing */
+  el = document.getElementById('tg-link');
+  if (!el || el.dataset.id !== id) return;   /* the user moved on while it loaded */
+  el.innerHTML = html; el.hidden = !html;
+}
+/* PAGES.member.after: staff only */
+export function afterMember(P) {
+  if (P && P.c && session.user && G.isStaff(session.user)) loadTelegramLine(P.c.id);
+}
 export function loadMyProfile() { return loadProfile(session.user.client); }
 export function pMember(P) { return memberView(P, false); }
 export function pMyProfile(P) { return memberView(P, true); }
@@ -83,14 +103,16 @@ function memberView(P, ro) {
   if (!ro && fc) {
     var stale = fc.enrolled && fc.model !== 'sface';   /* saved by the old face engine: it is never matched, so the face must be enrolled again */
     var fb = '<button class="btn btn-sm btn-primary" data-act="faceEnroll" data-id="' + esc(c.id) + '">' + ic('camera') + (stale ? 'Enrol again' : fc.enrolled ? 'Re-enrol' : 'Enrol face') + '</button>' +
-      (fc.enrolled ? '<button class="btn btn-sm btn-danger" data-act="faceDelete" data-id="' + esc(c.id) + '">' + ic('trash') + 'Delete face data</button>' : '');
+      (fc.enrolled ? '<button class="btn btn-sm btn-danger" data-act="faceDelete" data-id="' + esc(c.id) + '">' + ic('trash') + 'Delete face data</button>' : '') +
+      (fc.enrolled && !stale ? '<button class="btn btn-sm" data-act="faceLearnedClear" data-id="' + esc(c.id) + '">Clear learned views</button>' : '');
     faceCard = '<section class="card"><header><h3>Face ID</h3><span class="chip ' + (stale ? 'warn' : fc.enrolled ? 'ok' : 'plain') + '">' + (stale ? 'Face needs to be enrolled again' : fc.enrolled ? 'Enrolled' : 'Not enrolled') + '</span></header><div class="body" style="display:flex;flex-direction:column;gap:12px">' +
       (stale ? '<div class="small muted">This face was saved with an older version of Face ID, so the camera cannot recognise it. Enrol it again to turn face check-in back on.</div>' :
         fc.enrolled ? '<dl class="kv small"><dt>Shots</dt><dd>' + fc.shots + '</dd><dt>Agreed on</dt><dd>' + (fc.consent_at ? G.fmtDate(String(fc.consent_at).slice(0, 10)) : '—') + '</dd></dl>'
         : '<div class="small muted">The member can check in by face once enrolled.</div>') +
       '<div class="row-actions">' + fb + '</div></div></section>';
   }
-  return frozenNote + head +
+  var tgLine = ro ? '' : '<div class="small tg-link" id="tg-link" data-id="' + esc(c.id) + '" hidden></div>';
+  return frozenNote + head + tgLine +
     '<div class="cols"><section class="card"><header><h3>Subscription</h3></header>' + subBody + subHist + '</section>' + money_card + '</div>' +
     faceCard +
     '<section class="card"><header><h3>Measurements</h3>' + lineSpark(wts) + (ro ? '' : '<button class="btn btn-sm" data-act="addMeasure" data-id="' + esc(c.id) + '">' + ic('plus') + 'Add</button>') + '</header>' + mBody + '</section>' +

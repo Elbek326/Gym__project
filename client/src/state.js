@@ -9,6 +9,7 @@ export const ui = {
   an: { ym: G.now().date.slice(0, 7) },
   audit: { q: '', page: 1 },
   daily: { date: '' },   /* '' = today */
+  dailyPre: null,        /* { at, data }: today's /api/daily that the notification poll just fetched; the Daily page uses it once instead of asking again */
   det: { allVisits: false, allTx: false },
   /* what the current page loaded from the API (the profile, the product list ...): actions read names and amounts from here */
   data: null

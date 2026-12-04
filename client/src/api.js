@@ -13,6 +13,11 @@ export const net = {
 };
 function setStatus(s) { if (net.status !== s) { net.status = s; if (net.onStatus) net.onStatus(s); } }
 
+/* The last good body of each GET. fetch() already hides a 304 from the page (the browser answers it from its own cache and
+   hands over the cached 200), and nothing here sets cache: 'no-store'. This is only for a 304 that does reach us (an
+   If-None-Match we sent ourselves): the body we already have is the answer. Dropped on sign-out and on a 401. */
+var lastGet = new Map();
+export function forgetResponses() { lastGet.clear(); }
 async function send(method, path, body, raw) {
   var write = method !== 'GET';
   var opts = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
@@ -23,11 +28,16 @@ async function send(method, path, body, raw) {
   try {
     try { res = await fetch(path, opts); } catch (e) { failed = true; throw new G.AppError('Could not reach the server.'); }
     var text = await res.text();
+    if (write === false) {
+      if (res.status === 304 && lastGet.has(path)) text = lastGet.get(path);
+      else if (res.ok && text && text.length < 500000) { lastGet.delete(path); lastGet.set(path, text); if (lastGet.size > 40) lastGet.delete(lastGet.keys().next().value); }
+    }
     var data = null;
     if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
-    if (!res.ok) {
+    if (!res.ok && !(res.status === 304 && text)) {
       /* 5xx and an empty or HTML reply: the proxy or the server is down */
       if (res.status >= 500) failed = true;
+      if (res.status === 401) lastGet.clear();
       if (res.status === 401 && net.onUnauthorized && net.onUnauthorized()) signedOut = true;   /* the app already went to the login screen */
       var msg = data && data.error ? data.error : (res.status >= 502 ? 'Could not reach the server.' : 'Something went wrong: ' + res.status);
       var err = new G.AppError(msg); err.signedOut = signedOut; if (data && data.denied) err.denied = data.denied;   /* a refused check-in says why: 'frozen', 'expired' ... */

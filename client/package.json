@@ -7,7 +7,7 @@
     "predev": "node scripts/fetch-models.mjs",
     "dev": "vite",
     "prebuild": "node scripts/fetch-models.mjs",
-    "build": "vite build",
+    "build": "vite build && node scripts/compress.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"
