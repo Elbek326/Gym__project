@@ -162,7 +162,7 @@ describe.runIf(hasDb)('telegram reports: cron and owner card', () => {
     expect((await owner.get('/api/telegram/status')).body).toMatchObject({ token: false, channel: false });
   });
 
-  it('finds channels, sends a test message, and reports a webhook conflict helpfully', async () => {
+  it('finds channels, sends a test message, and falls back to stored chats while a webhook is set', async () => {
     const d = await owner.post('/api/telegram/discover');
     expect(d.body.chats).toEqual([{ id: '-100123', title: 'Bek Sport', type: 'channel' }]);
     expect((await owner.post('/api/telegram/test')).status).toBe(200);
@@ -170,7 +170,8 @@ describe.runIf(hasDb)('telegram reports: cron and owner card', () => {
     expect(JSON.parse(calls[1].body).chat_id).toBe('-100999');
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: false, error_code: 409, description: 'Conflict: can\'t use getUpdates method while webhook is active' }), { status: 409 }))));
     const w = await owner.post('/api/telegram/discover');
-    expect(w.status).toBe(502); expect(w.body.error).toMatch(/webhook/i); expect(w.body.error).not.toContain(TOKEN);
+    /* a webhook is set: no error any more, the chats the webhook saw are the answer (none stored here) */
+    expect(w.status).toBe(200); expect(w.body.chats).toEqual([]);
   });
 
   it('manual send ignores "already sent", is logged, and does not block the schedule', async () => {

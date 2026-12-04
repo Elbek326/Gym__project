@@ -51,7 +51,7 @@ authRouter.post('/logout', async (req, res) => {
 
 /* who is signed in; the page calls this on load instead of reading sessionStorage */
 authRouter.get('/me', (req, res) => {
-  res.json({ user: req.user ? publicUser(req.user) : null });
+  res.json({ user: req.user ? publicUser(req.user) : null, ...(req.tg ? { tg: req.tg.state } : {}) });
 });
 
 /* same rules and messages as the core's changeOwnPassword() */

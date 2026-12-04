@@ -9,6 +9,7 @@ import { refreshAuditList } from './pages/audit.js';
 import { PAGES } from './pages/index.js';
 import { refreshMemberList } from './pages/members.js';
 import { PREFS, effectiveTheme, loadPrefs, savePrefs } from './prefs.js';
+import { tg, tgInit } from './tg.js';
 import { hooks, modals, session, ui } from './state.js';
 import { $, $$, esc } from './ui/html.js';
 import { ic, plateLogo } from './ui/icons.js';
@@ -182,6 +183,7 @@ try { var mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEven
 function showLogin() {
   $('#boot').hidden = true; $('#app').hidden = true; $('#login').hidden = false;
   buildLoginLang();
+  if (tg.initData) $('label[for=l_user]').textContent = 'Phone number or login';   /* the Mini App links a Telegram account to a member account */
   $('#about-login').innerHTML = ic('info') + 'About the gym';
   $('#first-note').textContent = 'Welcome to the Bek Sport Gym app! Ask the manager for your login and password.';
   setTimeout(function () { var u = $('#l_user'); if (u) u.focus(); }, 30);
@@ -201,7 +203,9 @@ function leaveApp() {
   showLogin();
 }
 function doLogout() {
-  api.post('/api/auth/logout').catch(function () { /* the server session is gone or unreachable; the screen is signed out either way */ });
+  /* in the Mini App there is no cookie session: "sign out" unlinks this Telegram account from the member account */
+  if (tg.initData) api.post('/api/telegram/unlink').catch(function () { /* already unlinked, or the server is unreachable */ });
+  else api.post('/api/auth/logout').catch(function () { /* the server session is gone or unreachable; the screen is signed out either way */ });
   leaveApp();
 }
 net.onUnauthorized = function () {
@@ -292,7 +296,9 @@ $('#login-form').addEventListener('submit', async function (e) {
   e.preventDefault();
   var err = $('#login-err'), btn = $('#login-go'); err.hidden = true; btn.disabled = true;
   try {
-    var r = await api.post('/api/auth/login', { username: $('#l_user').value, password: $('#l_pass').value });
+    var r = tg.initData
+      ? await api.post('/api/telegram/link', { id: $('#l_user').value, password: $('#l_pass').value })
+      : await api.post('/api/auth/login', { username: $('#l_user').value, password: $('#l_pass').value });
     session.user = r.user;
     $('#l_pass').value = ''; enterApp();
   } catch (ex) { err.textContent = ex instanceof G.AppError ? ex.message : 'Sign in failed: ' + ex.message; err.hidden = false; }
@@ -300,12 +306,22 @@ $('#login-form').addEventListener('submit', async function (e) {
 });
 
 /* ---------- boot ---------- */
+/* the Mini App opened without Telegram's launch data (a plain browser tab, or the data expired): nothing to sign in with */
+function showTgBlocked(msg) {
+  showLogin();
+  $$('#login-form .field, #login-go').forEach(function (el) { el.hidden = true; });   /* the note stays visible */
+  $('#login-err').textContent = msg; $('#login-err').hidden = false;
+}
 export async function boot() {
+  if (tg.active) tgInit(function (scheme) { PREFS.mode = scheme; applyPrefs(); updateThemeButtons(); });   /* follows Telegram's colours for this session only: not saved */
+  if (tg.initData) { PREFS.mode = tg.scheme || PREFS.mode; $('#logout-btn').innerHTML = ic('out') + 'Disconnect Telegram'; }   /* in Telegram, signing out means unlinking */
   applyPrefs();
   $('#boot').hidden = false; $('#boot-msg').textContent = 'Opening Bek Sport Gym';
-  var offline = null;
-  try { session.user = (await api.get('/api/auth/me')).user; } catch (e) { offline = e; }
-  if (session.user) enterApp(); else {
+  var offline = null, state = null;
+  try { var me = await api.get('/api/auth/me'); session.user = me.user; state = me.tg; } catch (e) { offline = e; }
+  if (session.user) enterApp();
+  else if (tg.active && !offline && (!tg.initData || state === 'invalid')) showTgBlocked(tg.initData ? 'Telegram session expired. Close this window and open it again from the bot.' : 'Open this from the Telegram bot.');
+  else {
     showLogin();
     if (offline) { $('#login-err').textContent = offline.message; $('#login-err').hidden = false; }
   }

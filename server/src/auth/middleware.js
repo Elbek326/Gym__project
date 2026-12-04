@@ -1,6 +1,7 @@
 import { query } from '../db.js';
 import { HttpError } from '../http.js';
 import { COOKIE, findSession, readCookie } from './sessions.js';
+import { telegramAuth } from '../tg/store.js';
 
 /* the same rules as the core's roleOk() and loginBlock(): only owner, admin and member exist,
    and a member account must still be linked to an existing member */
@@ -18,10 +19,21 @@ export function publicUser(u) {
   return { id: u.id, username: u.username, role: u.role, client: u.client || null };
 }
 
-/* attaches req.user (or null) from the session cookie on every request */
+/* attaches req.user (or null) on every request.
+   Inside the Telegram Mini App the request carries X-Telegram-Init-Data (signed by Telegram; cookies are unreliable in
+   Telegram Web's cross-site iframe). When that header is present it is the ONLY credential: it acts as the MEMBER account
+   the Telegram user linked, and never as an admin or an owner (telegramAuth only returns member accounts).
+   Otherwise the session cookie is used, as before. */
 export async function loadUser(req, res, next) {
   req.sessionToken = readCookie(req, COOKIE);
   req.user = null;
+  req.tg = null;
+  const init = req.get('x-telegram-init-data');
+  if (init) {
+    req.tg = await telegramAuth(init);
+    if (req.tg.user && !(await signInBlock(req.tg.user))) req.user = req.tg.user;
+    return next();
+  }
   if (req.sessionToken) {
     const u = await findSession(req.sessionToken);
     if (u && !(await signInBlock(u))) req.user = u;

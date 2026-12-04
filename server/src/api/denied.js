@@ -18,10 +18,11 @@ export function deniedReason(message) {
 /* one row per member per day: standing in front of the camera for a minute is still one arrival */
 export async function recordDenied(clientId, reason, message) {
   const n = GYM.now();
-  await query(`INSERT INTO denied_arrivals (id, client, d, time, reason, message, created_at)
+  const r = await query(`INSERT INTO denied_arrivals (id, client, d, time, reason, message, created_at)
                SELECT $1, $2, $3, $4, $5, $6, $7 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2)
                ON CONFLICT (client, d) DO NOTHING`,
     [GYM.uid(), clientId, n.date, n.time, reason, String(message).slice(0, 300), n.iso]);
+  return r.rowCount > 0;   /* true only for the first refusal of the day */
 }
 
 /* the day's refused arrivals, minus members who were checked in later the same day */

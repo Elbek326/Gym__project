@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { call } from './call.js';
 import { requireStaff, requireUser } from '../auth/middleware.js';
 import { deniedReason, recordDenied } from './denied.js';
+import { notifyCheckIn, notifyDenied } from '../tg/store.js';
 
 /* members and their subscriptions. Every rule lives in the core; these routes only translate HTTP to core calls.
    Staff-only routes are guarded twice: here (fast 403) and again inside the core. */
@@ -80,13 +81,15 @@ membersRouter.post('/:id/unfreeze', requireStaff, async (req, res) => {
    the database also refuses a second visit on the same day if two desks press at once */
 membersRouter.post('/:id/checkin', requireStaff, async (req, res) => {
   try {
-    res.status(201).json(await call(req, (G) => G.checkIn(req.params.id)));
+    const r = await call(req, (G) => G.checkIn(req.params.id));
+    notifyCheckIn(r);   /* the member's Telegram: fire and forget, it never delays or fails the check-in */
+    res.status(201).json(r);
   } catch (err) {
     /* the entrance camera ({ source: 'face' }) recognised a member who may not train today: keep the arrival with
        its reason, so the day's statistics still show they came. The reply stays the same error, plus `denied`. */
     const reason = err && err.status === 400 && (req.body || {}).source === 'face' ? deniedReason(err.message) : null;
     if (!reason) throw err;
-    await recordDenied(req.params.id, reason, err.message);
+    if (await recordDenied(req.params.id, reason, err.message)) notifyDenied(req.params.id, reason);   /* once a day, like the record */
     res.status(400).json({ error: err.message, denied: reason });
   }
 });

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { HttpError } from '../http.js';
 import { runDue } from '../reports/service.js';
+import { runReminders } from '../tg/store.js';
 
 /* POST /api/cron/run: the outside scheduler (cron-job.org) calls this once a day. Authorised ONLY by the header
    "Authorization: Bearer <CRON_SECRET>" (no cookie, no session), which is why it is mounted before the JSON-only
@@ -19,5 +20,12 @@ cronRouter.post('/run', async (req, res) => {
   if (!secret) throw new HttpError(503, 'CRON_SECRET is not set on the server.');
   const m = /^Bearer (.+)$/.exec(req.get('authorization') || '');
   if (!m || !sameSecret(m[1], secret)) throw new HttpError(401, 'Unauthorized.');
-  res.json(await runDue());
+  /* two independent jobs: the channel reports and the members' subscription reminders (need only the bot token).
+     One failing never stops the other. */
+  let report = null, failure = null;
+  try { report = await runDue(); } catch (e) { failure = e; }
+  let reminders;
+  try { reminders = await runReminders(); } catch (e) { reminders = { error: 'failed' }; console.error('Reminders failed:', e && e.name); }
+  if (failure) throw failure;
+  res.json({ ...report, reminders });
 });

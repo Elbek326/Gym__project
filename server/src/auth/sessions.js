@@ -33,6 +33,8 @@ export async function destroySession(token) {
 
 /* after a password change: sign the user out on every other device */
 export async function destroyOtherSessions(userId, keepToken) {
+  /* inside the Telegram Mini App there is no cookie session to keep: every session of the account ends */
+  if (!keepToken) return void (await query('DELETE FROM sessions WHERE user_id = $1', [userId]));
   await query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [userId, hashToken(keepToken)]);
 }
 

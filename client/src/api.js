@@ -1,4 +1,5 @@
 import G from './core/gym.js';
+import { tgInitData } from './tg.js';
 
 /* ===== the server API: one fetch wrapper =====
    Same origin (Vite proxies /api in dev), the session cookie travels by itself, bodies are JSON.
@@ -15,6 +16,7 @@ function setStatus(s) { if (net.status !== s) { net.status = s; if (net.onStatus
 async function send(method, path, body, raw) {
   var write = method !== 'GET';
   var opts = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  var init = tgInitData(); if (init) opts.headers['X-Telegram-Init-Data'] = init;   /* inside Telegram: the signed launch data is the sign-in */
   if (write) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body === undefined ? {} : body); }
   if (write) { net.pending++; setStatus('saving'); }
   var res, failed = false, signedOut = false;

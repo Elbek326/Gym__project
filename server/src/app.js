@@ -17,6 +17,18 @@ import { facesRouter } from './api/faces.js';
 import { dailyRouter } from './api/daily.js';
 import { cronRouter } from './api/cron.js';
 import { telegramRouter } from './api/telegram.js';
+import { tgMemberRouter, webhookRouter } from './api/tgbot.js';
+
+/* Telegram Web (web.telegram.org) shows a Mini App in an iframe, which helmet's default `frame-ancestors 'self'` and
+   X-Frame-Options: SAMEORIGIN forbid. Only the HTML of the Mini App address (?tg=1) is opened up, and only to Telegram's
+   own origins; every other page, and the API, stay frameable by this site alone. The desktop and mobile Telegram apps
+   use a webview and are not affected by either header. X-Frame-Options cannot name an origin, so it is dropped here
+   (browsers that know CSP frame-ancestors ignore it anyway, and this CSP is the one that applies). */
+function allowTelegramFraming(res) {
+  const csp = String(res.getHeader('Content-Security-Policy') || '');
+  res.setHeader('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"));
+  res.removeHeader('X-Frame-Options');
+}
 
 /* builds the Express app without listening, so tests can use it directly */
 export function createApp() {
@@ -30,6 +42,8 @@ export function createApp() {
   app.use(helmet({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"] } } }));
   /* secret-authenticated (not cookie-authenticated), may send an empty body: so before the JSON-only CSRF guard */
   app.use('/api/cron', cronRouter);
+  /* the Telegram bot's webhook: authorised by its own secret header, reads its own JSON body */
+  app.use('/api/telegram/webhook', webhookRouter);
   app.use('/api', jsonOnlyWrites);
   /* request bodies: 1 MB is plenty (a member photo is ~40 KB); only a backup restore may be large */
   const small = express.json({ limit: '1mb' }), large = express.json({ limit: '50mb' });
@@ -45,6 +59,7 @@ export function createApp() {
   app.use('/api', reportsRouter);   /* /dashboard, /analytics, /rankings, /audit */
   app.use('/api', facesRouter);     /* /faces, /members/:id/face */
   app.use('/api/daily', dailyRouter);
+  app.use('/api/telegram', tgMemberRouter);   /* /link, /unlink: a member in the Mini App (initData), before the owner-only router */
   app.use('/api/telegram', telegramRouter);
 
   /* liveness and database check */
@@ -68,6 +83,7 @@ export function createApp() {
     app.use(express.static(dist, { index: false, maxAge: 0 }));
     app.get(/^(?!\/api\/).*/, (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
+      if (req.query.tg === '1') allowTelegramFraming(res);
       res.sendFile(path.join(dist, 'index.html'));
     });
   }

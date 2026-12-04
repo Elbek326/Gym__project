@@ -241,6 +241,9 @@ export const ACT = {
         : '<p>No channel found. Add the bot to the channel as an admin, post any message there, then try again.</p>' });
     } catch (e) { fail(e); }
   },
+  tgSetup: async function () {
+    try { await api.post('/api/telegram/setup'); toast('Bot is set up'); render(); } catch (e) { fail(e); }
+  },
   tgTest: async function () {
     try { await api.post('/api/telegram/test'); toast('Test message sent'); } catch (e) { fail(e); }
   },
