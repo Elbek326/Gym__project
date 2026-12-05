@@ -42,7 +42,7 @@ dailyRouter.get('/', async (req, res) => {
     const amount = dayPasses.reduce((s, p) => s + p.amount, 0);
     return {
       date, visits, dayPasses,
-      totals: { visits: visits.length, dayPasses: dayPasses.length, dayPassAmount: r2(amount) },
+      totals: { visits: visits.length, dayPasses: dayPasses.length, dayPassAmount: GYM.round2(amount) },
       stats: dayStats(G, date)
     };
   });
@@ -53,9 +53,7 @@ dailyRouter.get('/', async (req, res) => {
   res.json(out);
 });
 
-function r2(x) { return Math.round(x * 100) / 100; }
-
-/* POST /api/daily/day-pass { name?, phone?, amount } → the new entry, timed now */
+/* POST /api/daily/day-pass { name?, phone?, amount } → the new entry, timed now. The form starts with the price from Settings; the amount is always sent. */
 dailyRouter.post('/day-pass', async (req, res) => {
   const b = req.body || {};
   const name = String(b.name || '').trim().slice(0, 80), phone = String(b.phone || '').trim().slice(0, 30);

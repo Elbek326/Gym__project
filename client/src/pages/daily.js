@@ -1,6 +1,5 @@
 import G from '../core/gym.js';
 import { api, qs } from '../api.js';
-import { DAY_PASS_PRICE } from '../config.js';
 import { hooks, ui } from '../state.js';
 import { esc } from '../ui/html.js';
 import { saveXlsx } from '../ui/export.js';
@@ -18,8 +17,7 @@ export function loadDaily() {
 }
 
 /* why the entrance camera did not let a recognised member in (the server's `reason` codes) */
-var DENY = { frozen: 'Frozen', no_plan: 'Without a plan', finished: 'Plan ended', expired: 'Membership expired', not_training_day: 'Not a training day', not_started: 'Plan not started' };
-export function denyText(code) { return DENY[code] || 'Not let in'; }
+export function denyText(code) { return G.DENIED_LABELS[code] || 'Not let in'; }
 
 /* "2 days left" / "5 sessions left"; a member with no plan any more shows nothing */
 function leftText(v) {
@@ -101,12 +99,14 @@ function passRow(p) {
 }
 
 /* the "+ Day pass" form: POST /api/daily/day-pass { name, phone, amount } */
-export function openDayPass() {
+export async function openDayPass() {
+  var price = G.DEFAULT_DAY_PASS_PRICE;   /* the gym's own price (Settings); the built-in one if it cannot be read */
+  try { var s = await api.get('/api/settings'); if (s && s.day_pass_price > 0) price = s.day_pass_price; } catch (e) { /* the default stays */ }
   openModal({
     title: 'Day pass', submit: 'Save',
     body: fld('Name (optional)', 'name', { attrs: 'placeholder="Walk-in guest" maxlength="80" autocomplete="off"' }) +
       fld('Phone (optional)', 'phone', { type: 'tel', attrs: 'maxlength="30" autocomplete="off"' }) +
-      fld('Amount (UZS)', 'amount', { type: 'number', value: DAY_PASS_PRICE, attrs: 'min="0" step="1000" inputmode="numeric" required' }),
+      fld('Amount (UZS)', 'amount', { type: 'number', value: price, attrs: 'min="0" step="1000" inputmode="numeric" required' }),
     onSubmit: async function (fd) {
       var amount = Number(String(fd.get('amount') || '').trim());
       if (!isFinite(amount) || amount <= 0) throw new G.AppError('Enter the amount.');

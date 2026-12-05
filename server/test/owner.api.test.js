@@ -27,7 +27,7 @@ async function addAudit(action, detail, by, at) {
 }
 
 describe.runIf(hasDb)('owner role: API', () => {
-  let owner, owner2, admin, ownerId, adminId;
+  let owner, admin, ownerId, adminId;
   beforeAll(async () => {
     await wipe();
     _resetForTests();
@@ -36,7 +36,7 @@ describe.runIf(hasDb)('owner role: API', () => {
     await ins('u_own1', 'Boss', 'owner'); await ins('u_adm1', 'manager', 'admin'); await ins('u_own2', 'chief', 'owner');
     ownerId = 'u_own1'; adminId = 'u_adm1';
     await run(null, () => reload());
-    owner = as(await signIn('boss', PW)); owner2 = as(await signIn('chief', PW)); admin = as(await signIn('manager', PW));
+    owner = as(await signIn('boss', PW)); await signIn('chief', PW); admin = as(await signIn('manager', PW));
   });
   afterAll(closePool);
 
@@ -94,7 +94,7 @@ describe.runIf(hasDb)('owner role: API', () => {
     expect((await query("SELECT count(*)::int n FROM users WHERE role = 'owner'")).rows[0].n).toBe(1);
     /* bring the second owner back for the next tests */
     expect((await owner.post('/api/admin/users', { username: 'chief', password: PW, role: 'owner' })).status).toBe(201);
-    owner2 = as(await signIn('chief', PW));
+    await signIn('chief', PW);
   });
 
   describe('audit log', () => {
@@ -256,7 +256,6 @@ describe.runIf(hasDb)('owner account from the environment', () => {
     _resetForTests();
     await applyEnvAdmin(ENV); await applyEnvOwner(ENV); await applyEnvOwner(ENV);
     await run(null, () => reload());
-    const ids = (await query('SELECT id, username FROM users')).rows.reduce((o, r) => ({ ...o, [r.username]: r.id }), {});
     /* through the API, as each of them would see it (the audit log is read from SQL, not from the core) */
     const hash = await GYM.hashPassword(PW);
     await query('UPDATE users SET password = $1', [hash]);

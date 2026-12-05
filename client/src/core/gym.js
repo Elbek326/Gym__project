@@ -15,6 +15,12 @@ var GYM = (function () {
   var MEMBER_ROLE = 'member';             /* login of a gym member: sees only their own profile and the rankings */
   var ROLES = STAFF_ROLES.slice();        /* every role the User Roles page knows ('member' is created from a member's profile, never here). Who may hand out which: see rolesFor() */
   var SHARDED = { visits: 1, txns: 1, sales: 1, audit: 1 };
+  var DEFAULT_DAY_PASS_PRICE = 30000;     /* UZS: the amount the day-pass form starts with until the gym sets its own (server/src/settings.js) */
+  /* the check-in refusals that count as "came, but was not let in" (AppError codes of checkIn) and their English labels;
+     the server stores the code, the pages show the label (the Uzbek report texts live in server/src/reports/build.js) */
+  var DENIED_LABELS = { frozen: 'Frozen', no_plan: 'Without a plan', finished: 'Plan ended', expired: 'Membership expired', not_training_day: 'Not a training day', not_started: 'Plan not started' };
+  /* a member's status (clientStatus) and its English label */
+  var STATUS_LABELS = { active: 'Active', frozen: 'Frozen', expired: 'Expired' };
   var TABLES = ['users', 'clients', 'subs', 'measurements', 'products', 'expenses', 'visits', 'txns', 'sales', 'audit'];
   var PBKDF2_ITER = 150000;
 
@@ -67,10 +73,11 @@ var GYM = (function () {
     return names[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
   }
   function round2(x) { return Math.round(x * 100) / 100; }
-  function fmtMoney(n) {
+  /* thousands are grouped with a non-breaking space by default; the Telegram reports pass a plain ' ' */
+  function fmtMoney(n, sep) {
     n = Number(n) || 0;
     var neg = n < 0; n = Math.abs(Math.round(n));
-    return (neg ? '-' : '') + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return (neg ? '-' : '') + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, sep == null ? ' ' : sep);
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
@@ -80,57 +87,25 @@ var GYM = (function () {
   var S = emptyState();
   /* Derived indexes (per-day buckets and per-member lookups). Built once on first use, then kept up to date
      by put()/del() row by row, so a write costs O(that member's / that day's rows), never O(all history).
-     Anything that swaps rows behind put()'s back (loadState, applyRemote, restore) drops them (touch()). */
+     Anything that swaps rows behind put()'s back (loadState, restore) drops them (touch()). */
   var X = null;
   var rev = 0;
   function touch() { rev++; X = null; }
 
   /* persistence hooks, filled in by the page */
   var Store = {
-    readOnly: false,
     /* true (browser, tests): audit rows live in S.audit like every table. false (the server): audit rows are NOT kept in
        memory, only handed to Store.write('audit', row) to be saved: the log can be far larger than everything else. */
     keepAudit: true,
     write: function () {}, remove: function () {}, replaceAll: function () {}
   };
-  function needWrite() {
-    if (Store.readOnly) throw new AppError('This view is read-only. Changes cannot be saved.');
-  }
-  function put(t, rec) { needWrite(); S[t][rec.id] = rec; touched(t, rec.id, rec); Store.write(t, rec); return rec; }
+  function put(t, rec) { S[t][rec.id] = rec; touched(t, rec.id, rec); Store.write(t, rec); return rec; }
   function del(t, id) {
     var rec = S[t][id]; if (!rec) return;
-    needWrite(); delete S[t][id]; touched(t, id, null); Store.remove(t, rec);
+    delete S[t][id]; touched(t, id, null); Store.remove(t, rec);
   }
   function values(t) { return Object.keys(S[t]).map(function (k) { return S[t][k]; }); }
 
-  /* apply a document that arrived from the shared database */
-  function applyRemote(t, docId, body) {
-    if (!(t in S)) return false;
-    function byId(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }
-    if (SHARDED[t]) {
-      var cur = values(t).filter(function (r) { return r.d === docId; }).sort(byId);
-      var next = body && Array.isArray(body.items) ? body.items.slice().sort(byId) : [];
-      if (JSON.stringify(cur) === JSON.stringify(next)) return false;
-      cur.forEach(function (r) { delete S[t][r.id]; });
-      next.forEach(function (r) { S[t][r.id] = r; });
-      touch(); return true;
-    }
-    var old = S[t][docId];
-    if (body == null) { if (!old) return false; delete S[t][docId]; touch(); return true; }
-    if (JSON.stringify(old) === JSON.stringify(body)) return false;
-    S[t][docId] = body; touch(); return true;
-  }
-  function shardItems(t, d) { return values(t).filter(function (r) { return r.d === d; }); }
-  function allDocPaths(state) {
-    var out = {};
-    TABLES.forEach(function (t) {
-      Object.keys(state[t]).forEach(function (k) {
-        var r = state[t][k];
-        out[t + '/' + (SHARDED[t] ? r.d : r.id)] = [t, SHARDED[t] ? r.d : r.id];
-      });
-    });
-    return out;
-  }
   function loadState(obj) {
     var s = emptyState();
     TABLES.forEach(function (t) { if (obj && obj[t]) s[t] = Object.assign(Object.create(null), obj[t]); });
@@ -280,7 +255,6 @@ var GYM = (function () {
 
   /* ---------- session and permissions ---------- */
   var sessionUserId = null;
-  var failedLogins = 0, lockedUntil = 0;
   /* a user only counts as signed in while their role still exists (old owner/trainer/vip_client accounts do not) */
   function roleOk(u) { return !!u && (STAFF_ROLES.indexOf(u.role) >= 0 || u.role === MEMBER_ROLE); }
   function isStaff(u) { return !!u && STAFF_ROLES.indexOf(u.role) >= 0; }
@@ -304,18 +278,12 @@ var GYM = (function () {
     if (!isOwner(u)) throw new AppError('Only an owner can do this.', 'forbidden');
     return u;
   }
-  /* why this user may not sign in, or null. Accounts with a removed role are kept in the list so an admin can fix them. */
-  function loginBlock(u) {
-    if (isStaff(u)) return null;
-    if (u.role === MEMBER_ROLE) return S.clients[u.client] ? null : 'This account is no longer linked to a member. Ask an admin.';
-    return 'This role no longer exists. Ask an admin.';
-  }
   function memberUserOf(cid) { return values('users').find(function (u) { return u.role === MEMBER_ROLE && u.client === cid; }) || null; }
   function audit(action, detail) {
     var n = now(); var u = me();
     var rec = { id: uid(), d: n.date, action: action, detail: detail || '', created_at: n.iso, by: u ? u.username : 'anonymous' };
     if (Store.keepAudit) return put('audit', rec);
-    needWrite(); Store.write('audit', rec);
+    Store.write('audit', rec);
     return rec;
   }
 
@@ -342,51 +310,8 @@ var GYM = (function () {
     for (var i = 0; i < h.length && i < want.length; i++) diff |= h[i] ^ want[i];
     return diff === 0;
   }
-  /* plain-text passwords from an old backup are hashed once, on load */
-  async function migratePasswords() {
-    var changed = 0;
-    for (var u of values('users')) {
-      if (!isHashed(u.password)) {
-        u.password = await hashPassword(String(u.password || ''));
-        put('users', u); changed++;
-      }
-    }
-    return changed;
-  }
-  async function ensureDefaultAdmin() {
-    if (values('users').length) return false;
-    var n = now();
-    put('users', { id: 'u_admin', username: 'admin', password: await hashPassword('admin123'), role: 'admin', created_at: n.iso });
-    return true;
-  }
-
-  async function login(username, password) {
-    var n = Date.now();
-    if (n < lockedUntil) throw new AppError('Too many attempts. Wait ' + Math.ceil((lockedUntil - n) / 1000) + ' seconds.');
-    var uname = String(username || '').trim().toLowerCase();
-    var u = values('users').find(function (x) { return x.username.toLowerCase() === uname; });
-    var ok = false;
-    if (u) ok = await verifyPassword(String(password || ''), u.password);
-    if (!ok) {
-      failedLogins++;
-      if (failedLogins >= 5) { lockedUntil = Date.now() + 30000; failedLogins = 0; }
-      if (!Store.readOnly) { try { audit('LOGIN_FAILED', 'Username: ' + String(username || '').slice(0, 40)); } catch (e) { /* ignore */ } }
-      throw new AppError('Wrong username or password.');
-    }
-    failedLogins = 0;
-    var block = loginBlock(u);
-    if (block) {
-      if (!Store.readOnly) { try { audit('LOGIN_FAILED', 'Username: ' + u.username); } catch (e) { /* ignore */ } }
-      throw new AppError(block);
-    }
-    sessionUserId = u.id;
-    /* a successful sign-in is not audited (only failed attempts are) */
-    return u;
-  }
-  function restoreSession(id) { if (id && S.users[id] && roleOk(S.users[id]) && !loginBlock(S.users[id])) { sessionUserId = id; return S.users[id]; } return null; }
   /* the server acts for one signed-in user per request: set before the call, cleared after (no audit row) */
   function setSessionUser(id) { sessionUserId = id || null; }
-  function logout() { sessionUserId = null; }   /* not audited */
 
   /* minimum length applies only when a password is SET; older, shorter ones keep working at login */
   var PW_MIN_STAFF = 10, PW_MIN_MEMBER = 8;
@@ -463,12 +388,12 @@ var GYM = (function () {
     return u ? { username: u.username, created_at: u.created_at } : null;
   }
   async function resetMemberPassword(cid, pw) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid);
     if (!memberUserOf(cid)) throw new AppError('This member has no login.');
     checkPw(pw, MEMBER_ROLE, 'P');
     var h = await hashPassword(pw);
-    requireStaff(); needWrite();
+    requireStaff();
     var u = memberUserOf(cid); if (!u) throw new AppError('This member has no login.');
     u.password = h; put('users', u);
     audit('MEMBER_LOGIN_RESET', c.name + ': ' + u.username);   /* never the password itself */
@@ -595,14 +520,14 @@ var GYM = (function () {
   }
   /* async because an optional member login is hashed here. Everything is checked before the first write. */
   async function createClient(f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var name = reqText(f.name, 'Name');
     var phone = normPhone(f.phone); checkPhoneFree(phone, null);
     var image = checkImage(f.image);
     var plan = f.plan && f.plan.sub_type ? parsePlan(f.plan) : null;
     var acct = parseLogin(f, null);
     var hash = acct ? await hashPassword(acct.password) : null;
-    requireStaff(); needWrite();
+    requireStaff();
     if (acct) acct.login = checkUsername(acct.login, null);   /* the database may have changed while the password was hashed */
     var c = {
       id: uid(), name: name, phone: phone, note: String(f.note || '').trim().slice(0, 500), image: image,
@@ -618,7 +543,7 @@ var GYM = (function () {
     return c;
   }
   async function updateClient(id, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(id);
     var name = reqText(f.name, 'Name');
     var phone = normPhone(f.phone); checkPhoneFree(phone, id);
@@ -626,7 +551,7 @@ var GYM = (function () {
     if (f.image !== undefined) image = checkImage(f.image);
     var acct = parseLogin(f, memberUserOf(id));    /* empty password on an existing account = keep the current one */
     var hash = acct && acct.password ? await hashPassword(acct.password) : null;
-    requireStaff(); needWrite();
+    requireStaff();
     c = getClient(id);
     var u = memberUserOf(id);
     if (acct) {
@@ -651,7 +576,7 @@ var GYM = (function () {
     return c;
   }
   function deleteClient(id) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(id);
     values('users').filter(function (u) { return u.role === MEMBER_ROLE && u.client === id; }).forEach(function (u) {
       del('users', u.id); audit('MEMBER_LOGIN_DELETED', c.name + ': ' + u.username);
@@ -666,13 +591,13 @@ var GYM = (function () {
   }
 
   function addSubscription(cid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid);
     var plan = parsePlan(f);
     return applyPlan(c, plan);
   }
   function extendSubscription(cid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid); var s = activeSub(cid);
     if (!s) throw new AppError('This member has no active subscription.');
     var days = num(f.days || 0, 'Days', { min: 0, max: 3650, int: true });
@@ -688,7 +613,7 @@ var GYM = (function () {
   }
 
   function checkIn(cid) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid); var n = now();
     if (c.status === 'frozen') throw new AppError(c.name + ' is frozen. Unfreeze the membership first.', 'frozen');
     var s = activeSub(cid);
@@ -707,14 +632,14 @@ var GYM = (function () {
   }
 
   function freezeClient(cid) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid);
     if (c.status === 'frozen') throw new AppError('This membership is already frozen.');
     c.status = 'frozen'; c.frozen_since = now().date; put('clients', c);
     audit('FREEZE', c.name);
   }
   function unfreezeClient(cid) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid);
     if (c.status !== 'frozen') throw new AppError('This membership is not frozen.');
     var n = now(); var days = Math.max(0, diffDays(c.frozen_since || n.date, n.date));
@@ -727,7 +652,7 @@ var GYM = (function () {
 
   /* ---------- money: debt is the source of truth, transactions are history ---------- */
   function addPayment(cid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid); var amt = money(f.amount);
     var before = c.debt || 0;
     var cat = PAY_CATS.indexOf(f.category) >= 0 ? f.category : 'membership';
@@ -736,7 +661,7 @@ var GYM = (function () {
     return { debt: c.debt, exceeded: amt > before };
   }
   function addCharge(cid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid); var amt = money(f.amount);
     var cat = PAY_CATS.indexOf(f.category) >= 0 ? f.category : 'other';
     chargeInternal(c, amt, cat, String(f.note || '').trim().slice(0, 200));
@@ -744,7 +669,7 @@ var GYM = (function () {
     return { debt: c.debt };
   }
   function adjustDebt(cid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var c = getClient(cid);
     var nd = round2(num(f.debt, 'New debt', { money: true, min: 0, max: 1e12 }));
     var old = c.debt || 0; c.debt = nd; put('clients', c);
@@ -753,7 +678,7 @@ var GYM = (function () {
   }
 
   function addMeasurement(cid, f) {
-    requireStaff(); needWrite(); getClient(cid);
+    requireStaff(); getClient(cid);
     var keys = ['weight', 'height', 'body_fat', 'chest', 'waist', 'bicep'];
     var rec = { id: uid(), client: cid, created_at: now().iso, note: String(f.note || '').trim().slice(0, 200) };
     var any = false;
@@ -773,7 +698,7 @@ var GYM = (function () {
 
   /* ---------- shop ---------- */
   function saveProduct(f, id) {
-    requireStaff(); needWrite();
+    requireStaff();
     var name = reqText(f.name, 'Product name');
     var p = id ? S.products[id] : null;
     if (id && !p) throw new AppError('Product not found.', 'not_found');
@@ -803,7 +728,7 @@ var GYM = (function () {
     del('products', id); audit('PRODUCT_DELETED', p.name);
   }
   function sellProduct(pid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var p = S.products[pid]; if (!p) throw new AppError('Product not found.', 'not_found');
     var qty = num(f.qty, 'Quantity', { min: 1, max: 1e6, int: true });
     if (qty > p.stock) throw new AppError('Only ' + p.stock + ' in stock.');
@@ -815,7 +740,7 @@ var GYM = (function () {
     return sale;
   }
   function restockProduct(pid, f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var p = S.products[pid]; if (!p) throw new AppError('Product not found.', 'not_found');
     var qty = num(f.qty, 'Quantity', { min: 1, max: 1e6, int: true });
     /* optional new unit cost: it becomes the product's cost and is what the expense is based on */
@@ -844,7 +769,7 @@ var GYM = (function () {
     return rec;
   }
   function addExpense(f) {
-    requireStaff(); needWrite();
+    requireStaff();
     return saveExpense(expenseRecord(f));
   }
   function deleteExpense(id) {
@@ -852,7 +777,7 @@ var GYM = (function () {
     del('expenses', id); audit('EXPENSE_DELETED', e.category + ': ' + fmtMoney(e.amount));
   }
   function addIncome(f) {
-    requireStaff(); needWrite();
+    requireStaff();
     var amt = money(f.amount);
     var d = f.date || now().date; if (!isDate(d)) throw new AppError('Date is not valid.');
     var cat = INCOME_CATS.indexOf(f.category) >= 0 ? f.category : 'other';
@@ -956,7 +881,7 @@ var GYM = (function () {
   }
   function attendanceSeries(days) {
     requireStaff();
-    var today = now().date; var I = idx(); var out = [];
+    var today = now().date; var out = [];
     for (var i = days - 1; i >= 0; i--) { var d = addDays(today, -i); out.push({ d: d, label: d.slice(8, 10), value: dayCount('visits', d) }); }
     return out;
   }
@@ -1035,7 +960,7 @@ var GYM = (function () {
   }
   function monthlyReport(ym) {
     requireStaff();
-    var fm = financeMonth(ym); var I = idx();
+    var fm = financeMonth(ym);
     var first = ym + '-01'; var y = +ym.slice(0, 4), m = +ym.slice(5, 7);
     var lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
     var days = []; var visitsTotal = 0; var uniq = {};
@@ -1065,7 +990,7 @@ var GYM = (function () {
   /* ---------- sample data: clearly flagged, one click to remove ---------- */
   function hasSample() { return values('clients').some(function (c) { return c.sample; }); }
   function loadSample() {
-    requireAdmin(); needWrite();
+    requireAdmin();
     if (values('clients').length) throw new AppError('Sample data can only be loaded into an empty gym.');
     var today = now().date;
     function ago(d) { return addDays(today, -d); }
@@ -1102,7 +1027,7 @@ var GYM = (function () {
     c = mkClient('Sardor Nazarov', '+998 91 901 23 45', '', 170); s = mkSub(c, 'time', 90, 30, 0, 0, 350000, 350000); visits(c, s, [45, 47, 50, 52, 55, 58, 61, 64]);
     c = mkClient('Kamola Sodiqova', '+998 93 012 34 56', '', 320); s = mkSub(c, 'time', 100, 365, 0, 0, 2400000, 2400000); visits(c, s, range(0, 60));
     c = mkClient('Otabek Rustamov', '+998 94 111 22 33', '', 3); s = mkSub(c, 'time', 3, 30, 0, 0, 350000, 250000); visits(c, s, [0, 2]);
-    c = mkClient('Zilola Hamidova', null, '', 0);
+    mkClient('Zilola Hamidova', null, '', 0);
     var aziz = values('clients').find(function (x) { return x.name === 'Aziz Karimov'; });
     [[60, 86.0, 18.5], [30, 84.2, 17.1], [3, 82.9, 16.0]].forEach(function (m) {
       put('measurements', { id: uid(), client: aziz.id, created_at: ago(m[0]) + 'T11:00:00', note: '', weight: m[1], height: 178, body_fat: m[2], chest: null, waist: null, bicep: null, sample: true });
@@ -1122,7 +1047,7 @@ var GYM = (function () {
     return 12;
   }
   function removeSample() {
-    requireAdmin(); needWrite();
+    requireAdmin();
     var n = 0;
     TABLES.forEach(function (t) {
       if (t === 'users' || t === 'audit') return;
@@ -1143,7 +1068,7 @@ var GYM = (function () {
     return { name: 'gym_' + n.date + '_' + n.time.replace(':', '-') + '.json', text: JSON.stringify({ app: 'gym-manager-pro', version: 1, created_at: n.iso, tables: tables }) };
   }
   function restoreBackup(text) {
-    var actor = requireOwner(); needWrite();
+    var actor = requireOwner();
     var obj;
     try { obj = JSON.parse(text); } catch (e) { throw new AppError('This file is not a valid backup.'); }
     if (!obj || obj.app !== 'gym-manager-pro' || !obj.tables) throw new AppError('This file is not a Bek Sport Gym backup.');
@@ -1177,15 +1102,15 @@ var GYM = (function () {
   }
 
   return {
-    AppError: AppError, Store: Store, TABLES: TABLES, SHARDED: SHARDED, WEEK: WEEK, ROLES: ROLES,
+    AppError: AppError, Store: Store, TABLES: TABLES, WEEK: WEEK, ROLES: ROLES, DEFAULT_DAY_PASS_PRICE: DEFAULT_DAY_PASS_PRICE, DENIED_LABELS: DENIED_LABELS, STATUS_LABELS: STATUS_LABELS,
     EXPENSE_CATS: EXPENSE_CATS, INCOME_CATS: INCOME_CATS, PAY_CATS: PAY_CATS,
     S: function () { return S; }, rev: function () { return rev; }, values: values, loadState: loadState,
-    _put: put, _del: del, byDay: byDay, byMonth: byMonth, phoneKey: phoneKey, rebuiltIdx: rebuiltIdx, indexes: idx, applyRemote: applyRemote, shardItems: shardItems, allDocPaths: allDocPaths, SHARD_OF: function (t) { return !!SHARDED[t]; },
-    now: now, setClock: setClock, addDays: addDays, diffDays: diffDays, dowOf: dowOf, isDate: isDate,
+    _put: put, _del: del, byDay: byDay, phoneKey: phoneKey, rebuiltIdx: rebuiltIdx, indexes: idx,
+    round2: round2, now: now, setClock: setClock, addDays: addDays, diffDays: diffDays, dowOf: dowOf, isDate: isDate,
     fmtDate: fmtDate, fmtDT: fmtDT, fmtMoney: fmtMoney, monthLabel: monthLabel, monthsBetween: monthsBetween, uid: uid,
-    me: me, isStaff: isStaff, isOwner: isOwner, rolesFor: rolesFor, OWNER_ROLE: OWNER_ROLE, login: login, logout: logout, restoreSession: restoreSession, setSessionUser: setSessionUser,requireUser: requireUser, requireStaff: requireStaff,
+    me: me, isStaff: isStaff, isOwner: isOwner, rolesFor: rolesFor, setSessionUser: setSessionUser,requireUser: requireUser, requireStaff: requireStaff,
     profileData: profileData, memberLogin: memberLogin, resetMemberPassword: resetMemberPassword, listAudit: listAudit,
-    ensureDefaultAdmin: ensureDefaultAdmin, migratePasswords: migratePasswords, hashPassword: hashPassword, verifyPassword: verifyPassword,
+    hashPassword: hashPassword, verifyPassword: verifyPassword,
     changeOwnPassword: changeOwnPassword, listUsers: listUsers, addUser: addUser, setRole: setRole, deleteUser: deleteUser, resetPassword: resetPassword,
     clientStatus: clientStatus, activeSub: activeSub, subsOf: subsOf, visitsOf: visitsOf, subRemaining: subRemaining, subState: subState, planLabel: planLabel,
     createClient: createClient, updateClient: updateClient, deleteClient: deleteClient, addSubscription: addSubscription, extendSubscription: extendSubscription,

@@ -1,10 +1,11 @@
 import { Router, json } from 'express';
-import { createHash, timingSafeEqual } from 'node:crypto';
 import GYM from '../../../client/src/core/gym.js';
 import { query } from '../db.js';
 import { audit } from '../audit.js';
+import { config } from '../config.js';
 import { HttpError } from '../http.js';
 import { publicUser, requireUser, signInBlock } from '../auth/middleware.js';
+import { dummy, sameSecret } from '../auth/secrets.js';
 import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from '../auth/lockout.js';
 import { looksLikePhone, phoneKey } from '../tg/phone.js';
 import { clientNameOfUser, linkOf, notifyReplaced, removeLink, saveLink } from '../tg/store.js';
@@ -14,13 +15,12 @@ import { handleUpdate, publicBase } from '../tg/bot.js';
    Authorised only by the secret Telegram echoes in X-Telegram-Bot-Api-Secret-Token (set with setWebhook).
    No cookie, no session: so it sits before the JSON-only CSRF guard and reads its own JSON body. */
 export const webhookRouter = Router();
-const same = (a, b) => { const h = (x) => createHash('sha256').update(String(x)).digest(); return timingSafeEqual(h(a), h(b)); };
 
 webhookRouter.post('/', json({ limit: '256kb' }), async (req, res) => {
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const secret = config.telegramWebhookSecret;
   if (!secret) throw new HttpError(503, 'TELEGRAM_WEBHOOK_SECRET is not set on the server.');
   const given = req.get('x-telegram-bot-api-secret-token');
-  if (!given || !same(given, secret)) throw new HttpError(401, 'Unauthorized.');
+  if (!given || !sameSecret(given, secret)) throw new HttpError(401, 'Unauthorized.');
   try { await handleUpdate(req.body, publicBase(req)); }
   catch (e) { console.error('Telegram update failed:', e && e.name, e && e.code || ''); }   /* never a 5xx: Telegram would retry the same update */
   res.json({ ok: true });
@@ -29,8 +29,6 @@ webhookRouter.post('/', json({ limit: '256kb' }), async (req, res) => {
 /* ---------- member linking (the Mini App's sign-in form) ---------- */
 export const tgMemberRouter = Router();
 
-let dummyHash = null;
-const dummy = async () => dummyHash || (dummyHash = await GYM.hashPassword('not-a-real-password'));
 
 /* member accounts that the typed text could mean: a login name, or the phone of a member who has an account */
 async function candidates(id) {

@@ -3,7 +3,7 @@ import { query } from '../db.js';
 
 /* which check-in refusals count as "came, but was not let in", by the AppError `code` of checkIn (client/src/core/gym.js).
    "already_in" is not one: that visit is already on the list. The stored reason is the code itself. */
-const REASONS = new Set(['frozen', 'no_plan', 'finished', 'expired', 'not_training_day', 'not_started']);
+const REASONS = new Set(Object.keys(GYM.DENIED_LABELS));
 export function deniedReason(code) {
   return REASONS.has(code) ? code : null;
 }

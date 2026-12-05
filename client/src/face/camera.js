@@ -9,7 +9,7 @@ export async function startCamera(video) {
   var stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
-  } catch (e) { throw new Error(cameraMessage(e)); }
+  } catch (e) { throw new Error(cameraMessage(e), { cause: e }); }
   open.add(stream);
   video.muted = true; video.playsInline = true; video.srcObject = stream;
   try { await video.play(); } catch (e) { /* autoplay can be refused until the first tap; the stream is still attached */ }

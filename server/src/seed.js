@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import GYM from '../../client/src/core/gym.js';
 import { query, tx } from './db.js';
+import { config } from './config.js';
 
 /* creates the first admin when there are no users at all. Returns the password it set, or null.
    - random: true (production): a new random password, shown once in the log. Nobody can guess it.
@@ -17,7 +18,7 @@ export async function ensureFirstAdmin({ random }) {
 const NAME_RE = /^[A-Za-z0-9_.-]{3,30}$/;
 
 /* OWNER_USERNAME + OWNER_PASSWORD, when both are set and valid: the username, else null (with a log line) */
-export function envOwner(env = process.env) {
+export function envOwner(env = config.accounts) {
   if (!env.OWNER_PASSWORD) return null;
   const username = String(env.OWNER_USERNAME || '').trim();
   if (!NAME_RE.test(username)) { console.error('OWNER_USERNAME missing or not valid: use 3 to 30 letters, digits, dots, dashes or underscores.'); return null; }
@@ -50,7 +51,7 @@ async function putEnvAccount(username, password, role, tag) {
    password to this value. Returns 'created', 'reset' or null (not set or not valid).
    The account is an admin; it stays an owner only if it already is one and no owner is set in the environment
    (OWNER_USERNAME + OWNER_PASSWORD name the owner then, and the admin account is an admin again). */
-export async function applyEnvAdmin(env = process.env) {
+export async function applyEnvAdmin(env = config.accounts) {
   const password = env.ADMIN_PASSWORD;
   if (!password) return null;
   const username = String(env.ADMIN_USERNAME || 'admin').trim();
@@ -72,7 +73,7 @@ export async function applyEnvAdmin(env = process.env) {
 /* OWNER_USERNAME + OWNER_PASSWORD set in the environment: makes sure that account exists, is an owner and has this
    password (created if missing). Same rules as ADMIN_PASSWORD: remove OWNER_PASSWORD after signing in, or every
    restart resets the password. Its audit rows are hidden from admins. Returns 'created', 'reset' or null. */
-export async function applyEnvOwner(env = process.env) {
+export async function applyEnvOwner(env = config.accounts) {
   const username = envOwner(env);
   if (!username) return null;
   return putEnvAccount(username, env.OWNER_PASSWORD, 'owner', 'OWNER_PASSWORD');

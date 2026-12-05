@@ -7,6 +7,7 @@ import { run } from '../core.js';
 import { query } from '../db.js';
 import { encryptBackup, keyOk } from '../backupCrypto.js';
 import * as tg from '../telegram.js';
+import { config } from '../config.js';
 
 /* Telegram's bot upload limit is 50 MB; a little room is left for the multipart wrapper */
 export const MAX_BYTES = 49 * 1024 * 1024;
@@ -30,7 +31,7 @@ export async function buildBackupText() {
 
 /* claim / finish are the report log's (service.js passes them in, so this file has no import cycle) */
 export async function runBackup({ today, claim, finish, maxBytes = MAX_BYTES }) {
-  const key = process.env.BACKUP_KEY || '';
+  const key = config.backupKey;
   if (!keyOk(key)) return { result: 'skipped', reason: 'no_key' };
   const period = weekStart(today);
   if (!(await claim('backup', period))) return { period, result: 'skipped', reason: 'already_done' };

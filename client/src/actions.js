@@ -247,6 +247,14 @@ export const ACT = {
     try { if (await saveXlsx('report_' + ui.an.ym + '.xlsx', [{ name: 'Summary', rows: sum, widths: [30, 22] }, { name: 'Daily Attendance', rows: att, widths: [14, 8, 12] }, { name: 'Payments', rows: pay, widths: [12, 26, 24, 16, 30] }])) toast('Report saved'); } catch (e) { fail(e); }
   },
 
+  /* Settings: the gym's day-pass price (admin and owner) */
+  saveGymSettings: async function () {
+    var el = document.getElementById('f_set_day_pass');
+    var n = Number(String(el ? el.value : '').trim());
+    if (!isFinite(n) || n < 1 || n !== Math.floor(n)) { fail(new G.AppError('Enter the day pass price.')); return; }
+    try { await api.put('/api/settings', { day_pass_price: n }); toast('Settings saved'); render(); } catch (e) { fail(e); }
+  },
+
   /* Telegram card (owner only; the server refuses everyone else) */
   tgFind: async function () {
     try {

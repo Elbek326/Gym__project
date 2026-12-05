@@ -3,12 +3,16 @@
    Names and phone numbers go into the files on purpose (private channel). The author of a record ("by") never does:
    owner names stay hidden. */
 import * as XLSX from 'xlsx';
+import GYM from '../../../client/src/core/gym.js';
+import { esc } from '../../../client/src/core/text.js';
 import { dayStats, isDayPass } from './daystats.js';
 
-const r2 = (x) => Math.round(x * 100) / 100;
-const dmy = (d) => (d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '');
-export const fmtMoney = (n) => String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-export const escHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/* one copy of each helper, from the core (client/src/core). The reports are plain text for Telegram and Excel: a plain space
+   groups the thousands (the screens use a non-breaking one) and an empty date stays empty (the screens show a dash). */
+const r2 = GYM.round2;
+const dmy = (d) => (d ? GYM.fmtDate(d) : '');
+export const fmtMoney = (n) => GYM.fmtMoney(n, ' ');
+export const escHtml = esc;
 
 /* ---------- dates ---------- */
 /* 0 = Monday ... 6 = Sunday */

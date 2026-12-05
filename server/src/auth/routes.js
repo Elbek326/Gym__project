@@ -8,13 +8,9 @@ import { HttpError } from '../http.js';
 import { COOKIE, cookieOptions, createSession, destroySession, destroyOtherSessions } from './sessions.js';
 import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from './lockout.js';
 import { publicUser, requireUser, signInBlock } from './middleware.js';
+import { dummy } from './secrets.js';
 
 export const authRouter = Router();
-
-/* a real hash to compare against when the username does not exist, so a wrong username and a wrong
-   password take the same time and an attacker cannot tell which usernames exist */
-let dummyHash = null;
-async function dummy() { return dummyHash || (dummyHash = await GYM.hashPassword('not-a-real-password')); }
 
 authRouter.post('/login', async (req, res) => {
   const username = String(req.body?.username || '').trim();

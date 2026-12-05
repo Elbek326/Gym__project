@@ -35,7 +35,7 @@ export function tgInit(onScheme) {
   if (!tg.active) return;
   var p = launchParams();
   tg.initData = p.get('tgWebAppData') || '';
-  var theme = null;
+  var theme;
   try { theme = JSON.parse(p.get('tgWebAppThemeParams') || 'null'); } catch (e) { theme = null; }
   tg.scheme = schemeOf(theme);
   function themeChanged(t) { var s = schemeOf(t); if (s && s !== tg.scheme) { tg.scheme = s; if (onScheme) onScheme(s); } }

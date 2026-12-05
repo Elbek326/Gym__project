@@ -10,7 +10,6 @@ import { cap1, money, tile } from '../ui/parts.js';
 export function loadFinance() { return api.get('/api/finance' + qs({ month: ui.fin.ym })); }
 export function pFinance(fm) {
   var t = fm.totals;
-  var days = Object.keys(fm.daily).sort();
   var cats = Object.keys(fm.byCat).map(function (k) { return { label: cap1(k), value: fm.byCat[k] }; }).sort(function (a, b) { return b.value - a.value; });
   var src = [{ label: 'Memberships', value: t.payments }, { label: 'Shop', value: t.sales }, { label: 'Other income', value: t.income }].filter(function (x) { return x.value > 0; });
   var inc = fm.income.slice(0, 100).map(function (r) {

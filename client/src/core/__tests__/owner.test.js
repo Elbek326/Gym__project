@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { GYM, prepareHashes, fresh, signInAs, ADMIN_PW } from './_helpers.js';
+import { GYM, prepareHashes, fresh, signInAs } from './_helpers.js';
 
 /* u_admin = admin, u_owner = owner ('boss'), u_owner2 = a second owner. Sign in with signInAs(). */
 let hash;
@@ -30,9 +30,8 @@ describe('owner is staff', () => {
     expect(() => GYM.requireStaff()).not.toThrow();
     expect(() => GYM.requireStaff()).not.toThrow();
     expect(() => GYM.listUsers()).not.toThrow();
-    GYM.logout();
-    expect((await GYM.login('boss', ADMIN_PW)).role).toBe('owner');
-    expect(GYM.restoreSession('u_owner')).toBeTruthy();
+    GYM.setSessionUser(null);
+    expect(signInAs('u_owner').role).toBe('owner');
   });
   it('an admin is not an owner', () => {
     signInAs('u_admin');

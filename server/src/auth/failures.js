@@ -9,6 +9,7 @@
 import { createHmac } from 'node:crypto';
 import { query } from '../db.js';
 import { audit } from '../audit.js';
+import { config } from '../config.js';
 
 const KEEP_DAYS = 30;
 const MAX_ROWS = 200000;          /* a hard cap on top of the age limit */
@@ -16,7 +17,7 @@ export const WINDOW_MS = 10 * 60 * 1000;
 
 /* a secret that stays the same between restarts but is not in the database: the hashes cannot be reversed by guessing
    usernames from a copy of the table alone */
-function salt() { return process.env.LOGIN_LOG_SALT || process.env.CRON_SECRET || process.env.DATABASE_URL || 'bek-sport'; }
+function salt() { return config.loginLogSalt; }
 export const hashOf = (kind, text) => createHmac('sha256', salt()).update(kind + ':' + String(text).toLowerCase()).digest('hex').slice(0, 32);
 
 export async function recordUnknownFailure(ip, name) {

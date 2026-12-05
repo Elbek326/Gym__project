@@ -2,16 +2,28 @@ import { LOOKS } from '../looks.js';
 import { LOOK_KEYS, PREFS, effectiveTheme } from '../prefs.js';
 import { esc } from '../ui/html.js';
 import { ic } from '../ui/icons.js';
+import { fld } from '../ui/parts.js';
 import G from '../core/gym.js';
 import { api } from '../api.js';
 import { session } from '../state.js';
 
-/* the Telegram card is for the owner only: other roles never ask the server and never see it */
+/* { tg, gym }. The gym settings (day-pass price) are for staff: members never ask the server. The Telegram card is for the
+   owner only: other roles never ask the server and never see it. */
 export function loadSettings() {
-  if (!G.isOwner(session.user)) return null;
+  if (!G.isStaff(session.user)) return null;
   /* the webhook status asks Telegram, so it may fail or be slow: it never blocks the rest of the card */
-  return Promise.all([api.get('/api/telegram/status').catch(function () { return null; }), api.get('/api/telegram/webhook-info').catch(function () { return null; })])
-    .then(function (r) { if (r[0]) r[0].hook = r[1]; return r[0]; });
+  var tg = !G.isOwner(session.user) ? Promise.resolve(null)
+    : Promise.all([api.get('/api/telegram/status').catch(function () { return null; }), api.get('/api/telegram/webhook-info').catch(function () { return null; })])
+      .then(function (r) { if (r[0]) r[0].hook = r[1]; return r[0]; });
+  return Promise.all([tg, api.get('/api/settings').catch(function () { return null; })]).then(function (r) { return { tg: r[0], gym: r[1] }; });
+}
+/* the gym's own numbers: the day-pass price the "+ Day pass" form starts with */
+function gymCard(gym) {
+  if (!gym) return '';
+  return '<section class="card set-card"><header><h3>Gym settings</h3></header><div class="body"><div class="opt-row">' +
+    fld('Day pass price (UZS)', 'set_day_pass', { type: 'number', value: gym.day_pass_price, attrs: 'min="1" step="1000" inputmode="numeric"' }) +
+    '<button type="button" class="btn btn-sm btn-primary" data-act="saveGymSettings">Save</button></div>' +
+    '<p class="small muted">The amount the "+ Day pass" form starts with. The receptionist can still change it for one guest.</p></div></section>';
 }
 function lastText(l) {
   if (!l) return 'Not yet';
@@ -44,7 +56,8 @@ function telegramCard(T) {
 }
 
 /* ---------- settings: language, display mode, look ---------- */
-export function pSettings(T) {
+export function pSettings(S) {
+  var T = S && S.tg, gym = S && S.gym;
   var dark = effectiveTheme() === 'dark';
   function opt(act, v, on, icon, label, langAttr) {
     return '<button type="button" class="opt" data-act="' + act + '" data-v="' + v + '" aria-pressed="' + on + '"' + (langAttr ? ' lang="' + langAttr + '"' : '') + '>' + (icon ? ic(icon) : '') + '<span>' + label + '</span></button>';
@@ -63,5 +76,5 @@ export function pSettings(T) {
       '<p class="small muted">Auto: follows your device setting.</p></div></section>' +
     '<section class="card set-card"><header><h3>Appearance</h3></header><div class="body"><div class="look-grid" role="group" aria-label="Appearance">' + looks + '</div>' +
       '<p class="small muted">Only colors and shapes change; your data is not affected.</p></div></section>' +
-    telegramCard(T) + '</div>';
+    gymCard(gym) + telegramCard(T) + '</div>';
 }

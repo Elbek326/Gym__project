@@ -24,8 +24,8 @@ describe('signed out', () => {
   });
   it('a user whose role no longer exists does not count as signed in', () => {
     GYM.S().users.u_old = { id: 'u_old', username: 'old', password: 'x', role: 'trainer' };
-    expect(GYM.restoreSession('u_old')).toBe(null);
-    expect(GYM.restoreSession('missing')).toBe(null);
+    expect(signInAs('u_old')).toBe(null);
+    expect(signInAs('missing')).toBe(null);
   });
 });
 
@@ -144,27 +144,8 @@ describe('staff', () => {
   });
 });
 
-describe('read-only store', () => {
-  it('blocks every write but still allows reads', async () => {
-    GYM.Store.readOnly = true;
-    const msg = 'This view is read-only. Changes cannot be saved.';
-    expect(() => GYM.checkIn(vali.id)).toThrow(msg);
-    expect(() => GYM.addPayment(vali.id, { amount: 1 })).toThrow(msg);
-    expect(() => GYM.addCharge(vali.id, { amount: 1 })).toThrow(msg);
-    expect(() => GYM.freezeClient(vali.id)).toThrow(msg);
-    expect(() => GYM.saveProduct({ name: 'x', price: 1 })).toThrow(msg);
-    expect(() => GYM.addExpense({ category: 'rent', amount: 1 })).toThrow(msg);
-    expect(() => GYM.addIncome({ amount: 1 })).toThrow(msg);
-    expect(() => GYM.deleteClient(vali.id)).toThrow(msg);
-    expect(() => GYM.loadSample()).toThrow(msg);
-    GYM.S().users.u_admin.role = 'owner';   /* restore is owner-only: the read-only check must still come first for an owner */
-    expect(() => GYM.restoreBackup('{}')).toThrow(msg);
-    await expect(GYM.createClient({ name: 'Z' })).rejects.toThrow(msg);
-    expect(GYM.S().clients[vali.id]).toBeTruthy();
-    expect(GYM.dashboard().counts.total).toBe(2);
-    expect(GYM.financeMonth('2026-03').totals).toBeTruthy();
-  });
-  it('writes go through Store.write when not read-only', () => {
+describe('store hooks', () => {
+  it('writes go through Store.write', () => {
     GYM.Store.write.mockClear();
     GYM.addIncome({ amount: 1 });
     expect(GYM.Store.write).toHaveBeenCalled();

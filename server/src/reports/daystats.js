@@ -1,5 +1,7 @@
 /* one day's numbers, shared by GET /api/daily and the Telegram reports (moved here unchanged) */
-function r2(x) { return Math.round(x * 100) / 100; }
+import GYM from '../../../client/src/core/gym.js';
+
+const r2 = GYM.round2;
 export function isDayPass(t) { return t.txn_type === 'income' && t.category === 'day pass'; }
 
 /* one day in numbers: arrivals, money in and out, new members, arrivals per hour, and yesterday for comparison */

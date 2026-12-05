@@ -3,7 +3,7 @@ import { session } from '../state.js';
 import { esc } from './html.js';
 import { ic } from './icons.js';
 
-export const money = G.fmtMoney;
+export function money(n) { return G.fmtMoney(n); }
 
 export function initials(name) {
   var p = String(name || '?').trim().split(/\s+/).slice(0, 2);
@@ -15,7 +15,7 @@ export function avatar(c, big) {
   return '<span class="' + cls + '" aria-hidden="true">' + esc(initials(c && c.name)) + '</span>';
 }
 export function statusChip(status, hasSub) {
-  var label = { active: 'Active', frozen: 'Frozen', expired: 'Expired' }[status] || status;
+  var label = G.STATUS_LABELS[status] || status;
   if (status === 'expired' && !hasSub) label = 'No plan';
   return '<span class="chip ' + status + '">' + label + '</span>';
 }

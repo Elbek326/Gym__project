@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireOwner } from '../auth/middleware.js';
 import { HttpError } from '../http.js';
 import * as tg from '../telegram.js';
+import { config } from '../config.js';
 import { lastSent, sendNow, NotConfigured } from '../reports/service.js';
 import { publicBase, setupBot } from '../tg/bot.js';
 import { storedChats } from '../tg/store.js';
@@ -23,7 +24,7 @@ function limited(req, res, next) {
 export function _resetLimit() { hits.length = 0; }
 
 telegramRouter.get('/status', async (req, res) => {
-  res.json({ token: tg.tokenSet(), channel: tg.channelSet(), cron: !!process.env.CRON_SECRET, webhook_secret: !!process.env.TELEGRAM_WEBHOOK_SECRET, last: await lastSent() });
+  res.json({ token: tg.tokenSet(), channel: tg.channelSet(), cron: !!config.cronSecret, webhook_secret: !!config.telegramWebhookSecret, last: await lastSent() });
 });
 
 telegramRouter.post('/discover', limited, async (req, res) => {
@@ -37,7 +38,7 @@ telegramRouter.post('/discover', limited, async (req, res) => {
 
 /* the webhook as Telegram sees it: set or not, and its last error. Never the token or the secret. */
 telegramRouter.get('/webhook-info', async (req, res) => {
-  const secret = !!process.env.TELEGRAM_WEBHOOK_SECRET;
+  const secret = !!config.telegramWebhookSecret;
   if (!tg.tokenSet()) return res.json({ token: false, secret, set: false });
   const i = await tg.call('getWebhookInfo', { timeoutMs: 8000 });
   res.json({
@@ -50,7 +51,7 @@ telegramRouter.get('/webhook-info', async (req, res) => {
 /* "Botni sozlash": webhook + commands + menu button */
 telegramRouter.post('/setup', limited, async (req, res) => {
   if (!tg.tokenSet()) throw new HttpError(400, 'The Telegram bot token is not set.');
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+  const secret = config.telegramWebhookSecret;
   if (!/^[A-Za-z0-9_-]{16,256}$/.test(secret)) throw new HttpError(400, 'TELEGRAM_WEBHOOK_SECRET must be set: 16 to 256 letters, digits, _ or -.');
   const base = publicBase(req);
   if (!/^https:\/\//.test(base)) throw new HttpError(400, 'The bot needs a public https address. Set PUBLIC_URL.');

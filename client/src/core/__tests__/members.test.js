@@ -80,9 +80,9 @@ describe('updateClient', () => {
     addMemberUser(c.id, 'ali1');
     await expect(GYM.resetMemberPassword(c.id, 'abc')).rejects.toThrow('Password must be at least 8 characters.');
     await GYM.resetMemberPassword(c.id, 'fresh1234');
-    const u = await GYM.login('ali1', 'fresh1234');
-    expect(u.role).toBe('member');
-    await expect(GYM.login('ali1', MEMBER_PW)).rejects.toThrow('Wrong username or password.');
+    const u = GYM.values('users').find((x) => x.username === 'ali1');
+    expect(await GYM.verifyPassword('fresh1234', u.password)).toBe(true);
+    expect(await GYM.verifyPassword(MEMBER_PW, u.password)).toBe(false);
     expect(JSON.stringify(GYM.values('audit'))).not.toContain('fresh1234');
   });
 });
@@ -190,23 +190,6 @@ describe('state helpers', () => {
     expect(Object.keys(GYM.S().clients)).toEqual(['x']);
     expect(GYM.S().users).toEqual({});
     expect(GYM.TABLES.every((t) => t in GYM.S())).toBe(true);
-  });
-  it('applyRemote: plain tables and sharded tables; returns whether something changed', () => {
-    expect(GYM.applyRemote('nope', 'a', {})).toBe(false);
-    expect(GYM.applyRemote('products', 'p1', { id: 'p1', name: 'W' })).toBe(true);
-    expect(GYM.applyRemote('products', 'p1', { id: 'p1', name: 'W' })).toBe(false);
-    expect(GYM.applyRemote('products', 'p1', null)).toBe(true);
-    expect(GYM.applyRemote('products', 'p1', null)).toBe(false);
-    expect(GYM.applyRemote('visits', '2026-03-10', { items: [{ id: 'v1', d: '2026-03-10' }] })).toBe(true);
-    expect(GYM.shardItems('visits', '2026-03-10')).toHaveLength(1);
-    expect(GYM.applyRemote('visits', '2026-03-10', { items: [] })).toBe(true);
-    expect(GYM.shardItems('visits', '2026-03-10')).toHaveLength(0);
-  });
-  it('allDocPaths maps records to their document path (sharded tables by date)', () => {
-    GYM.loadState({ clients: { c1: { id: 'c1' } }, visits: { v1: { id: 'v1', d: '2026-03-10' }, v2: { id: 'v2', d: '2026-03-10' } } });
-    expect(Object.keys(GYM.allDocPaths(GYM.S())).sort()).toEqual(['clients/c1', 'visits/2026-03-10']);
-    expect(GYM.SHARD_OF('visits')).toBe(true);
-    expect(GYM.SHARD_OF('clients')).toBe(false);
   });
   it('T0 is the fixed test instant', () => { expect(GYM.now().date).toBe('2026-03-10'); expect(T0).toBeGreaterThan(0); });
 });

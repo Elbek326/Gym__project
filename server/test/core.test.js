@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { run, reload, _resetForTests } from '../src/core.js';
+import { ensureDefaultAdmin } from './helpers.js';
 import { query, closePool } from '../src/db.js';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -11,7 +12,7 @@ describe.runIf(hasDb)('core adapter', () => {
   beforeAll(async () => {
     await query('TRUNCATE users, clients, subs, measurements, products, expenses, visits, txns, sales, audit, sessions CASCADE');
     _resetForTests();
-    await run(null, (G) => G.ensureDefaultAdmin());
+    await run(null, ensureDefaultAdmin);
     await query("UPDATE users SET role = 'owner' WHERE id = $1", [ADMIN]);   /* backup and restore are owner-only */
     await run(null, () => reload());
     const today = (await run(null, (G) => G.now())).date;

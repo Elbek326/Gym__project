@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import GYM from '../../client/src/core/gym.js';
 import { run, reload, _resetForTests } from '../src/core.js';
+import { ensureDefaultAdmin } from './helpers.js';
 import { _resetFaceCache, _resetRate } from '../src/faceCache.js';
 import { query, closePool } from '../src/db.js';
 
@@ -33,7 +34,7 @@ describe.runIf(hasDb)('face check-in API', () => {
   beforeAll(async () => {
     await query('TRUNCATE users, clients, subs, measurements, products, expenses, visits, txns, sales, audit, sessions CASCADE');
     _resetForTests();
-    await run(null, (G) => G.ensureDefaultAdmin());
+    await run(null, ensureDefaultAdmin);
     admin = as(await signIn('admin', 'admin123'));
     /* GET /api/faces (the old template download) is owner-only now: an owner account for it */
     const hash = await GYM.hashPassword('owner-pass-1');

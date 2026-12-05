@@ -67,7 +67,7 @@ function absorb(D) {
   if (first) { N.date = D.date; N.seen = new Set(); N.seenD = new Set(); N.list = []; N.unread = new Set(); }
   visits.forEach(function (v) { if (!N.seen.has(v.id)) { N.seen.add(v.id); fresh.push(v); } });
   fresh.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });   /* oldest first, so the newest ends on top */
-  var now = Date.now(), shown = 0, outside = 0;   /* outside = arrivals this device did not make itself */
+  var shown = 0, outside = 0;   /* outside = arrivals this device did not make itself */
   fresh.forEach(function (v) {
     N.list.unshift({ id: v.id, time: v.time, member: v.member });
     if (first) return;

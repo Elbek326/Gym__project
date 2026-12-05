@@ -1,0 +1,8 @@
+dist
+node_modules
+legacy
+docs
+client/public
+client/src/face/models
+**/models
+package-lock.json

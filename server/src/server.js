@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-import { config } from './config.js';
+import { config, describeConfig, validateConfig } from './config.js';
 import { closePool } from './db.js';
 import { warm } from './core.js';
 import { runMigrations } from './migrate.js';
@@ -9,6 +9,8 @@ import { applyEnvAdmin, applyEnvOwner, ensureFirstAdmin, revertAutoOwner } from 
 /* on every start: bring the database schema up to date, create the first admin on a brand-new database, and apply the
    ADMIN_* and OWNER_* accounts from the environment */
 async function start() {
+  validateConfig();
+  for (const l of describeConfig()) console.log(l);
   await runMigrations((m) => console.log(m));
   const fromEnv = await applyEnvAdmin();
   if (fromEnv) console.log(`Admin from ADMIN_PASSWORD: ${fromEnv}. Sign in, then remove ADMIN_PASSWORD from the environment.`);

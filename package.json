@@ -2,11 +2,22 @@
   "name": "bek-sport-gym",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Bek Sport Gym: one server that serves the web app (client/dist) and the API (server/)",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "npm --prefix client ci --include=dev && npm --prefix client run build && npm --prefix server ci --omit=dev",
     "start": "npm --prefix server start",
-    "test": "npm --prefix client test && npm --prefix server test"
+    "test": "npm --prefix client test && npm --prefix server test",
+    "lint": "eslint client/src client/scripts server/src server/scripts server/test eslint.config.js",
+    "format:check": "prettier --check \"client/src/**/*.{js,css}\" \"server/src/**/*.js\" \"server/scripts/**/*.{js,mjs}\" \"server/test/**/*.js\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1"
   }
 }

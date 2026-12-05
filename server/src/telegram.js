@@ -2,14 +2,16 @@
    Reused later by a client bot (same token). The token is read at call time and NEVER put in an error or a log:
    Telegram URLs contain it, so every message passes through scrub(). */
 
+import { config } from './config.js';
+
 const API = 'https://api.telegram.org';
 
 export class TelegramError extends Error {
   constructor(message, code) { super(message); this.name = 'TelegramError'; this.code = code || null; this.status = 502; this.expose = true; }
 }
 
-export const botToken = () => process.env.TELEGRAM_BOT_TOKEN || '';
-export const channelId = () => process.env.TELEGRAM_CHANNEL_ID || '';
+export const botToken = () => config.telegramBotToken;
+export const channelId = () => config.telegramChannelId;
 export const tokenSet = () => !!botToken();
 export const channelSet = () => !!channelId();
 
@@ -28,7 +30,7 @@ export async function call(method, { json, form, timeoutMs = 20000 } = {}) {
   const init = { method: 'POST', signal: AbortSignal.timeout(timeoutMs) };
   if (form) init.body = form;
   else { init.headers = { 'Content-Type': 'application/json' }; init.body = JSON.stringify(json || {}); }
-  let res, body = null;
+  let res, body;
   try {
     res = await fetch(`${API}/bot${token}/${method}`, init);
     const text = await res.text();

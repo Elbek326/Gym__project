@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { run, reload, _resetForTests } from '../src/core.js';
+import { ensureDefaultAdmin } from './helpers.js';
 import { query, closePool } from '../src/db.js';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -24,7 +25,7 @@ describe.runIf(hasDb)('dashboard, reports and admin API', () => {
   beforeAll(async () => {
     await query('TRUNCATE users, clients, subs, measurements, products, expenses, visits, txns, sales, audit, sessions CASCADE');
     _resetForTests();
-    await run(null, (G) => G.ensureDefaultAdmin());
+    await run(null, ensureDefaultAdmin);
     ym = (await run(null, (G) => G.now())).date.slice(0, 7);
     admin = as(await signIn('admin', 'admin123'));
   });

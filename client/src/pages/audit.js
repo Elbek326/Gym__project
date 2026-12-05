@@ -6,7 +6,6 @@ import { $, esc } from '../ui/html.js';
 import { ic } from '../ui/icons.js';
 import { pager } from '../ui/parts.js';
 
-const AUDIT_PER = 50;
 
 /* ---------- audit log ---------- */
 export function loadAudit() { return api.get('/api/audit' + qs({ q: ui.audit.q.trim(), page: ui.audit.page })); }

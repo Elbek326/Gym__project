@@ -18,7 +18,7 @@ var I18N = (function () {
     var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
     var core = m[2];
     if (!core) return s;
-    var key = core.replace(/ /g, ' ');
+    var key = core.replace(/\u00a0/g, ' ');
     var hit = Object.prototype.hasOwnProperty.call(DICT, key) ? DICT[key] : null;
     if (hit == null) {
       for (var i = 0; i < PATS.length; i++) {

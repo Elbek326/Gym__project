@@ -1,7 +1,7 @@
 import G from '../core/gym.js';
 import { api, enc } from '../api.js';
 import { PREFS, savePrefs } from '../prefs.js';
-import { hooks, session, ui } from '../state.js';
+import { session } from '../state.js';
 import { noteLocalCheckin, refreshArrivals } from '../notify.js';
 import { $, esc } from '../ui/html.js';
 import { ic } from '../ui/icons.js';

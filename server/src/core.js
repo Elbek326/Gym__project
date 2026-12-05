@@ -55,7 +55,6 @@ let loaded = false;
 let pending = [];            /* changes the current call made: ['put' | 'del', table, record] or ['all'] */
 let queue = Promise.resolve();
 
-GYM.Store.readOnly = false;
 GYM.Store.keepAudit = false;   /* audit rows go to the saver only (see above) */
 GYM.Store.write = (t, rec) => { pending.push(['put', t, rec]); };
 GYM.Store.remove = (t, rec) => { pending.push(['del', t, rec]); };

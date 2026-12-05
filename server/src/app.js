@@ -15,6 +15,7 @@ import { reportsRouter } from './api/reports.js';
 import { adminRouter } from './api/admin.js';
 import { facesRouter } from './api/faces.js';
 import { dailyRouter } from './api/daily.js';
+import { settingsRouter } from './api/settings.js';
 import { cronRouter } from './api/cron.js';
 import { telegramRouter } from './api/telegram.js';
 import { tgMemberRouter, webhookRouter } from './api/tgbot.js';
@@ -83,6 +84,7 @@ export function createApp() {
   app.use('/api', reportsRouter);   /* /dashboard, /analytics, /rankings, /audit */
   app.use('/api', facesRouter);     /* /faces, /members/:id/face */
   app.use('/api/daily', dailyRouter);
+  app.use('/api/settings', settingsRouter);
   app.use('/api/telegram', tgMemberRouter);   /* /link, /unlink: a member in the Mini App (initData), before the owner-only router */
   app.use('/api/telegram', telegramRouter);
 
@@ -118,7 +120,7 @@ export function createApp() {
   }
 
   /* last resort: never leak stack traces to the browser */
-  app.use((err, req, res, next) => {   // eslint-disable-line no-unused-vars
+  app.use((err, req, res, next) => {
     if (!err.status || err.status >= 500) console.error(err);   /* expected 4xx (rule errors) are not logged */
     res.status(err.status || 500).json({ error: err.expose ? err.message : 'Internal server error' });
   });

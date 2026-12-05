@@ -1,4 +1,5 @@
 /* A little observability, with no dependency and no personal data. */
+import { config } from './config.js';
 
 /* One line for every request that failed on the server (5xx) or was slow (> 1500 ms): method, path WITHOUT the query
    string, status, milliseconds. No body, no headers, no cookies, no query (a query can hold a name or a date). */
@@ -17,8 +18,8 @@ export function requestLog({ log = console.warn, slowMs = SLOW_MS, clock = () =>
 }
 
 /* the build the server runs, for /api/health: Render sets RENDER_GIT_COMMIT; elsewhere 'dev' */
-export function version(env = process.env) {
-  const c = String(env.RENDER_GIT_COMMIT || '').trim();
+export function version(env = null) {
+  const c = String((env ? env.RENDER_GIT_COMMIT : config.commit) || '').trim();
   return c ? c.slice(0, 7) : 'dev';
 }
 

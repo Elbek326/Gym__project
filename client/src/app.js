@@ -69,7 +69,7 @@ async function render() {
     $('#title').textContent = ui.route.page === 'member' ? 'Member' : pg.title;
     wait = setTimeout(function () { if (my === renderSeq) $('#view').innerHTML = '<div class="empty" role="status"><b>Loading</b></div>'; }, 120);
   }
-  var data = null;
+  var data;
   try { data = pg.load ? await pg.load() : null; }
   catch (e) {
     clearTimeout(wait);

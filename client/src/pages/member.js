@@ -33,7 +33,7 @@ function tgLineHtml(r, id) {
 export async function loadTelegramLine(id) {
   var el = document.getElementById('tg-link');
   if (!el || el.dataset.id !== id) return;
-  var html = '';
+  var html;
   try { html = tgLineHtml(await api.get('/api/members/' + enc(id) + '/telegram'), id); } catch (e) { html = ''; }   /* 404 or an error: show nothing */
   el = document.getElementById('tg-link');
   if (!el || el.dataset.id !== id) return;   /* the user moved on while it loaded */

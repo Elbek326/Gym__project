@@ -117,7 +117,7 @@ import I18N from './i18n.js';
     "Add member": "A'zo qo'shish", "Add first member": "Birinchi a'zoni qo'shish", "Edit member": "A'zoni tahrirlash", "Delete member": "A'zoni o'chirish",
     "No members yet": "Hali a'zolar yo'q", "No members match": "Mos a'zo topilmadi", "Try a different search or filter.": "Boshqa so'rov yoki filtrni sinab ko'ring.",
     "Add your first member to get started.": "Boshlash uchun birinchi a'zoni qo'shing.",
-    "Status": "Holat", "Plan": "Tarif", "Debt": "Qarz", "Phone": "Telefon", "No phone": "Telefon yo'q", "Name": "Ism", "Note": "Izoh",
+    "Status": "Holat", "Plan": "Tarif", "Debt": "Qarz", "No phone": "Telefon yo'q", "Name": "Ism", "Note": "Izoh",
     "Each phone number can belong to one member.": "Har bir telefon raqami faqat bitta a'zoga tegishli bo'lishi mumkin.",
     "Training days": "Mashg'ulot kunlari", "Leave all unchecked to allow any day.": "Hammasi belgilanmasa, istalgan kun ruxsat etiladi.",
     "Member updated": "A'zo yangilandi", "Member deleted": "A'zo o'chirildi", "Members exported": "A'zolar eksport qilindi",
@@ -150,7 +150,7 @@ import I18N from './i18n.js';
     "Membership": "A'zolik", "Memberships": "A'zoliklar", "Payment": "To'lov", "Adjustment": "Tuzatish", "Total": "Jami", "Total:": "Jami:",
     "adjustment": "tuzatish", "payment": "to'lov", "charge": "hisob", "membership": "a'zolik", "shop": "do'kon", "personal training": "shaxsiy mashg'ulot", "other": "boshqa",
     "rent": "ijara", "salary": "oylik", "repair": "ta'mir", "equipment": "jihozlar", "utilities": "kommunal xizmatlar", "marketing": "marketing", "day pass": "bir kunlik", "locker rental": "shkaf ijarasi",
-    "Paid with subscription": "Abonement bilan to'langan", "Debt adjusted": "Qarz tuzatildi",
+    "Paid with subscription": "Abonement bilan to'langan",
 
     /* measurements */
     "Measurements": "O'lchamlar", "Add measurements": "O'lcham qo'shish", "Measurements saved": "O'lchamlar saqlandi", "Delete measurement": "O'lchamni o'chirish",
@@ -193,11 +193,11 @@ import I18N from './i18n.js';
     "Description": "Tavsif", "Other income": "Boshqa daromad", "Shop sale": "Do'kon sotuvi", "Membership payment": "A'zolik to'lovi",
     "Delete expense entry": "Xarajat yozuvini o'chirish", "Delete income entry": "Daromad yozuvini o'chirish",
     "Rent": "Ijara", "Salary": "Oylik", "Repair": "Ta'mir", "Utilities": "Kommunal xizmatlar", "Marketing": "Marketing", "Personal training": "Shaxsiy mashg'ulot",
-    "Day pass": "Bir kunlik", "Locker rental": "Shkaf ijarasi",
+    "Locker rental": "Shkaf ijarasi",
     "Choose an expense category.": "Xarajat turkumini tanlang.",
 
     /* analytics and rankings */
-    "Monthly report (Excel)": "Oylik hisobot (Excel)", "Members who came": "Kelgan a'zolar", "at least once": "kamida bir marta", "New members": "Yangi a'zolar",
+    "Monthly report (Excel)": "Oylik hisobot (Excel)", "Members who came": "Kelgan a'zolar", "at least once": "kamida bir marta",
     "Lost members": "Yo'qolgan a'zolar", "30+ days away": "30+ kun kelmagan", "Attendance, last 30 days": "Davomat, oxirgi 30 kun", "Check-ins per day, last 30 days": "Kunlik tashriflar, oxirgi 30 kun",
     "No new members this month": "Bu oy yangi a'zolar yo'q", "no visit for 30+ days": "30+ kun tashrif yo'q", "Nobody is lost": "Yo'qolgan a'zo yo'q",
     "Everyone active has visited in the last 30 days.": "Barcha faol a'zolar oxirgi 30 kunda kelgan.",
@@ -281,7 +281,7 @@ import I18N from './i18n.js';
 
     /* audit action codes */
     "LOGIN": "KIRDI", "LOGIN_FAILED": "KIRISH XATO", "LOGOUT": "CHIQDI", "PASSWORD_CHANGED": "PAROL O'ZGARDI", "PASSWORD_RESET": "PAROL TIKLANDI", "USER_ADDED": "FOYDALANUVCHI QO'SHILDI",
-    "USER_DELETED": "FOYDALANUVCHI O'CHIRILDI", "ROLE_CHANGED": "ROL O'ZGARDI", "MEMBER_ADDED": "A'ZO QO'SHILDI", "MEMBER_UPDATED": "A'ZO YANGILANDI", "MEMBER_DELETED": "A'ZO O'CHIRILDI", "FACE_ENROLLED": "YUZ RO'YXATGA OLINDI", "FACE_DELETED": "YUZ MA'LUMOTI O'CHIRILDI",
+    "USER_DELETED": "FOYDALANUVCHI O'CHIRILDI", "ROLE_CHANGED": "ROL O'ZGARDI", "MEMBER_ADDED": "A'ZO QO'SHILDI", "MEMBER_UPDATED": "A'ZO YANGILANDI", "MEMBER_DELETED": "A'ZO O'CHIRILDI", "FACE_ENROLLED": "YUZ RO'YXATGA OLINDI", "FACE_DELETED": "YUZ MA'LUMOTI O'CHIRILDI", "SETTINGS_CHANGED": "SOZLAMA O'ZGARDI",
     "SUBSCRIPTION_ADDED": "ABONEMENT QO'SHILDI", "SUBSCRIPTION_EXTENDED": "ABONEMENT UZAYTIRILDI", "CHECK_IN": "KIRISH", "FREEZE": "MUZLATISH", "UNFREEZE": "MUZLATISH YECHILDI",
     "PAYMENT": "TO'LOV", "CHARGE": "HISOB", "DEBT_ADJUSTED": "QARZ TUZATILDI", "MEASUREMENT_ADDED": "O'LCHAM QO'SHILDI", "MEASUREMENT_DELETED": "O'LCHAM O'CHIRILDI",
     "PRODUCT_ADDED": "MAHSULOT QO'SHILDI", "PRODUCT_UPDATED": "MAHSULOT YANGILANDI", "PRODUCT_DELETED": "MAHSULOT O'CHIRILDI", "SALE": "SOTUV", "RESTOCK": "ZAXIRA",
@@ -297,12 +297,13 @@ import I18N from './i18n.js';
     /* export files (Excel, CSV) */
     "Remaining": "Qolgan", "Summary": "Xulosa", "Daily Attendance": "Kunlik davomat", "Payments": "To'lovlar", "Bek Sport Gym: monthly report": "Bek Sport Gym: oylik hisobot",
     "Members who visited": "Kelgan a'zolar", "Membership payments": "A'zolik to'lovlari", "Shop sales": "Do'kon sotuvlari", "Total revenue": "Jami tushum", "Total expenses": "Jami xarajatlar",
-    "active": "faol", "frozen": "muzlatilgan", "expired": "muddati tugagan", "any": "istalgan", "Member": "A'zo", "Joined": "Qo'shilgan sana", "Last visit": "Oxirgi tashrif",
-    "New debt": "Yangi qarz", "Stock": "Zaxira"
+    "active": "faol", "frozen": "muzlatilgan", "expired": "muddati tugagan", "any": "istalgan",
+    "New debt": "Yangi qarz",
+    "Gym settings": "Zal sozlamalari", "Day pass price (UZS)": "Bir kunlik narxi (so'm)", "Settings saved": "Sozlamalar saqlandi", "Enter the day pass price.": "Bir kunlik narxini kiriting.",
+    "The amount the \"+ Day pass\" form starts with. The receptionist can still change it for one guest.": "\"+ Bir kunlik\" oynasi shu summa bilan ochiladi. Qabul xodimi uni bitta mehmon uchun o'zgartira oladi."
   });
 
   /* ---------- helpers for patterns ---------- */
-  var WD = { Mon: 1, Tue: 1, Wed: 1, Thu: 1, Fri: 1, Sat: 1, Sun: 1 };
 
   /* dynamic text. Order matters: the first match wins. */
   function pat(re, fn) { P.push([re, fn]); }

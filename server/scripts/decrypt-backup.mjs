@@ -9,6 +9,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { decryptBackup } from '../src/backupCrypto.js';
+import { config } from '../src/config.js';
 
 function askHidden(prompt) {
   let muted = false;
@@ -24,7 +25,7 @@ const [file, outArg] = process.argv.slice(2);
 if (!file) { console.error('Usage: node scripts/decrypt-backup.mjs <file.bsgb> [out.json]'); process.exit(2); }
 const out = outArg || file.replace(/\.bsgb$/i, '') + '.json';
 try {
-  const key = process.env.BACKUP_KEY || await askHidden('BACKUP_KEY: ');
+  const key = config.backupKey || await askHidden('BACKUP_KEY: ');
   const text = await decryptBackup(await readFile(file), key);
   JSON.parse(text);   /* a sanity check: it must be the backup JSON */
   await writeFile(out, text, { mode: 0o600 });

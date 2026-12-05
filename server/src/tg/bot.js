@@ -3,12 +3,13 @@
 import { run } from '../core.js';
 import { audit } from '../audit.js';
 import * as tg from '../telegram.js';
+import { config } from '../config.js';
 import { forgetChat, linkOf, rememberChat, removeLink, safeSend, setActive, setChatActive, clientNameOfUser } from './store.js';
 import { HELP_TEXT, WELCOME_TEXT, remainingText, statusText } from './texts.js';
 
 /* the public address of this app: PUBLIC_URL if set, else what the request says (honours `trust proxy`) */
 export function publicBase(req) {
-  const env = String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const env = config.publicUrl;
   if (env) return env;
   return req ? `${req.protocol}://${req.get('host')}` : '';
 }

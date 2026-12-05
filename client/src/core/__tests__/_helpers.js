@@ -26,21 +26,15 @@ export function fresh(o) {
     u_admin: { id: 'u_admin', username: 'admin', password: adminHash, role: o.role || 'admin', created_at: '2026-01-01T00:00:00' }
   };
   GYM.loadState({ users });
-  GYM.Store.readOnly = false;
   GYM.Store.write = vi.fn();
   GYM.Store.remove = vi.fn();
   GYM.Store.replaceAll = vi.fn();
   GYM.setClock(o.clock != null ? o.clock : T0);
   if (o.signedIn === false) signOut();
-  else GYM.restoreSession('u_admin');
+  else GYM.setSessionUser('u_admin');
 }
 
-export function signOut() {
-  const ro = GYM.Store.readOnly;
-  GYM.Store.readOnly = true;      /* logout() skips the audit row in read-only mode */
-  GYM.logout();
-  GYM.Store.readOnly = ro;
-}
+export function signOut() { GYM.setSessionUser(null); }
 
 /* add a member login straight into the state (no hashing) */
 export function addMemberUser(cid, username, id) {
@@ -48,7 +42,7 @@ export function addMemberUser(cid, username, id) {
   GYM.S().users[id] = { id, username: username || 'mem_' + cid, password: memberHash, role: 'member', client: cid, created_at: '2026-01-01T00:00:00' };
   return id;
 }
-export function signInAs(userId) { return GYM.restoreSession(userId); }
+export function signInAs(userId) { GYM.setSessionUser(userId); return GYM.me(); }
 
 export function timePlan(extra) {
   return Object.assign({ sub_type: 'time', start_date: '2026-03-01', end_date: '2026-03-31', price: 300000 }, extra);
