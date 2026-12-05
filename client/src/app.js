@@ -3,7 +3,7 @@ import G from './core/gym.js';
 import I18N from './i18n/i18n.js';
 import { api, enc, forgetResponses, net, qs } from './api.js';
 import { stopAllCameras } from './face/camera.js';
-import { syncWatcher } from './face/watcher.js';
+import { syncWatcher } from './face/lazy.js';
 import { noteLocalCheckin, syncNotify } from './notify.js';
 import { refreshAuditList } from './pages/audit.js';
 import { PAGES } from './pages/index.js';

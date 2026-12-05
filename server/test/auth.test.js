@@ -3,6 +3,7 @@ import request from 'supertest';
 import GYM from '../../client/src/core/gym.js';
 import { createApp } from '../src/app.js';
 import { query, closePool } from '../src/db.js';
+import { run, reload } from '../src/core.js';
 import { _resetLockouts } from '../src/auth/lockout.js';
 
 /* runs against the database in server/.env with throwaway users (prefix below), removed afterwards */
@@ -96,6 +97,7 @@ describe.runIf(hasDb)('auth', () => {
 
   it('changes the password and signs out the other sessions', async () => {
     const name = await addUser('pw', 'old-pass-1234');
+    await run(null, () => reload());   /* the password change goes through the core, which must know the account */
     const a = sid(await login(name, 'old-pass-1234'));
     const b = sid(await login(name, 'old-pass-1234'));
     const bad = await request(app).post('/api/auth/password').set('Cookie', a).send({ current: 'x', next: 'new-pass-1234', confirm: 'new-pass-1234' });

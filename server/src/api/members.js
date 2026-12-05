@@ -7,6 +7,7 @@ import { linkStatusOfClient, notifyCheckIn, notifyDenied, unlinkClient } from '.
 import { audit } from '../audit.js';
 import { query } from '../db.js';
 import { endAccess } from '../auth/sessions.js';
+import { invalidateFaces } from '../faceCache.js';
 
 /* a member's password was reset by staff: that member's login accounts are signed out everywhere and their Telegram
    links end, so whoever knew the old password loses access at once */
@@ -69,6 +70,7 @@ membersRouter.put('/:id', requireStaff, async (req, res) => {
 
 membersRouter.delete('/:id', requireStaff, async (req, res) => {
   await call(req, (G) => G.deleteClient(req.params.id));
+  invalidateFaces();   /* the deleted member's face went with them (cascade): never match it again */
   res.json({ ok: true });
 });
 
@@ -100,7 +102,7 @@ membersRouter.post('/:id/checkin', requireStaff, async (req, res) => {
   } catch (err) {
     /* the entrance camera ({ source: 'face' }) recognised a member who may not train today: keep the arrival with
        its reason, so the day's statistics still show they came. The reply stays the same error, plus `denied`. */
-    const reason = err && err.status === 400 && (req.body || {}).source === 'face' ? deniedReason(err.message) : null;
+    const reason = err && err.status === 400 && (req.body || {}).source === 'face' ? deniedReason(err.code) : null;
     if (!reason) throw err;
     if (await recordDenied(req.params.id, reason, err.message)) notifyDenied(req.params.id, reason);   /* once a day, like the record */
     res.status(400).json({ error: err.message, denied: reason });

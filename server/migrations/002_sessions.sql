@@ -1,3 +1,5 @@
+-- HOW TO ROLL BACK: DROP TABLE sessions; then DELETE FROM schema_migrations WHERE name = '002_sessions.sql';
+-- Cost: everybody is signed out (no data of the gym is lost). The server needs this table to start, so deploy older code first.
 -- 002: server-side sign-in sessions.
 -- The browser holds only a random token in an httpOnly cookie; the database keeps its SHA-256,
 -- so a leaked database copy cannot be used to take over a live session.

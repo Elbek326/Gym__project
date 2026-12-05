@@ -7,7 +7,6 @@ import { startCamera, stopCamera } from './camera.js';
 import { MODEL, detectFaces, loadEngine, loadFailReason } from './engine.js';
 import { distance, mean, normalise, THRESHOLD } from './match.js';
 import { poseMatches } from './pose.js';
-import { refreshFaces } from './watcher.js';
 
 /* ===== enrolment: eight automatic shots of one face in different head poses, then PUT /api/members/:id/face =====
    Only 128 numbers per shot (SFace, tagged with the model name) leave the browser; the picture itself is never kept or sent. */
@@ -91,7 +90,6 @@ export function openEnroll(member, onDone) {
         if (closed) return false;
         await api.put('/api/members/' + enc(member.id) + '/face', { consent: true, model: MODEL, descriptors: shots });
         toast('Face saved');
-        refreshFaces();   /* the camera in the background knows the new face at once */
         if (onDone) onDone();
         return true;
       } finally {

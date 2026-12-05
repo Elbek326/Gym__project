@@ -7,13 +7,6 @@ export class HttpError extends Error {
   }
 }
 
-/* the GYM core throws AppError for rule violations ("Only staff can do this.", "Member not found." ...):
-   those messages are written for users, so they become 400s */
-export function fromCoreError(err) {
-  if (err && err.name === 'AppError') return new HttpError(400, err.message);
-  return err;
-}
-
 /* every `:id` in a route is a record id made of letters, digits, _ and -. Anything else, and names that exist on every
    object (__proto__, constructor, toString...), is "not found" before it can reach the core's lookups by id. */
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;

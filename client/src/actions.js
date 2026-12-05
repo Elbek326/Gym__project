@@ -2,9 +2,9 @@ import G from './core/gym.js';
 import { api, enc, qs } from './api.js';
 import { refreshAuditList } from './pages/audit.js';
 import { openMemberForm, planFields, readPlan, refreshMemberList, wirePlan } from './pages/members.js';
-import { openEnroll } from './face/enroll.js';
+import { openEnroll } from './face/lazy.js';
 import { aboutGym } from './gym-info.js';
-import { foldCamera, refreshFaces, retryCamera, toggleCamera } from './face/watcher.js';
+import { foldCamera, retryCamera, toggleCamera } from './face/lazy.js';
 import { closePanel, markAllRead, toggleBell } from './notify.js';
 import { exportDaily, openDayPass } from './pages/daily.js';
 import { hooks, ui } from './state.js';
@@ -69,7 +69,6 @@ export const ACT = {
       try {
         var r = await api.del(mpath(c.id, '/face/learned')), n = (r && r.removed) | 0;
         toast('Cleared ' + n + (n === 1 ? ' learned view' : ' learned views'), 'ok');
-        refreshFaces({ full: true });   /* the background camera drops them at once */
       } catch (e) { fail(e); }
     }
   },

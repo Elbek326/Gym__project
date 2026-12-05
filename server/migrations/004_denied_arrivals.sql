@@ -1,3 +1,5 @@
+-- HOW TO ROLL BACK: DROP TABLE denied_arrivals; then DELETE FROM schema_migrations WHERE name = '004_denied_arrivals.sql';
+-- Cost: the list of refused arrivals is lost (only statistics; no member, visit or payment is touched).
 -- 004: members the entrance camera recognised but who could NOT be checked in (frozen, no plan, expired,
 -- no sessions left, not a training day). Kept so the day's statistics show everyone who came.
 -- One row per member per day; removed with the member.

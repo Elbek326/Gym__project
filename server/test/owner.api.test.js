@@ -257,8 +257,12 @@ describe.runIf(hasDb)('owner account from the environment', () => {
     await applyEnvAdmin(ENV); await applyEnvOwner(ENV); await applyEnvOwner(ENV);
     await run(null, () => reload());
     const ids = (await query('SELECT id, username FROM users')).rows.reduce((o, r) => ({ ...o, [r.username]: r.id }), {});
-    const seen = async (id) => run(id, (G) => G.listAudit().map((r) => r.detail));
-    expect(await seen(ids.Rustam)).toEqual(expect.arrayContaining(['admin (ADMIN_PASSWORD)', 'Rustam (OWNER_PASSWORD)']));
-    expect(await seen(ids.admin)).toEqual(['admin (ADMIN_PASSWORD)']);
+    /* through the API, as each of them would see it (the audit log is read from SQL, not from the core) */
+    const hash = await GYM.hashPassword(PW);
+    await query('UPDATE users SET password = $1', [hash]);
+    await run(null, () => reload());
+    const seen = async (name) => (await as(await signIn(name, PW)).get('/api/audit')).body.items.map((r) => r.detail);
+    expect(await seen('Rustam')).toEqual(expect.arrayContaining(['admin (ADMIN_PASSWORD)', 'Rustam (OWNER_PASSWORD)']));
+    expect(await seen('admin')).toEqual(['admin (ADMIN_PASSWORD)']);
   });
 });

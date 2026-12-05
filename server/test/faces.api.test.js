@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
-import { run, _resetForTests } from '../src/core.js';
+import GYM from '../../client/src/core/gym.js';
+import { run, reload, _resetForTests } from '../src/core.js';
+import { _resetFaceCache, _resetRate } from '../src/faceCache.js';
 import { query, closePool } from '../src/db.js';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -27,12 +29,17 @@ const as = (cookie) => ({
 });
 
 describe.runIf(hasDb)('face check-in API', () => {
-  let admin, member, ali;
+  let admin, owner, member, ali;
   beforeAll(async () => {
     await query('TRUNCATE users, clients, subs, measurements, products, expenses, visits, txns, sales, audit, sessions CASCADE');
     _resetForTests();
     await run(null, (G) => G.ensureDefaultAdmin());
     admin = as(await signIn('admin', 'admin123'));
+    /* GET /api/faces (the old template download) is owner-only now: an owner account for it */
+    const hash = await GYM.hashPassword('owner-pass-1');
+    await query('INSERT INTO users (id, username, password, role, created_at) VALUES ($1, $2, $3, $4, $5)', ['u_own_f', 'faceboss', hash, 'owner', '2026-01-01T00:00:00']);
+    await run(null, () => reload());
+    owner = as(await signIn('faceboss', 'owner-pass-1'));
     ali = (await admin.post('/api/members', { name: 'Ali', login: 'ali', password: 'ali-pass' })).body.id;
     member = as(await signIn('ali', 'ali-pass'));
   });
@@ -60,7 +67,7 @@ describe.runIf(hasDb)('face check-in API', () => {
     const r = await admin.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(1), vec(2), vec(3)] });
     expect(r.body).toEqual({ ok: true, shots: 3 });
     expect((await admin.get(`/api/members/${ali}/face`)).body).toMatchObject({ enrolled: true, shots: 3, model: 'sface' });
-    const list = (await admin.get('/api/faces')).body;
+    const list = (await owner.get('/api/faces')).body;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: ali, name: 'Ali' });
     expect(list[0].descriptors[0]).toHaveLength(128);
@@ -100,7 +107,7 @@ describe.runIf(hasDb)('face check-in API', () => {
       const row = await stored(ali);
       expect(row.descriptors).toHaveLength(8); expect(row.learned).toHaveLength(1);
       expect(row.descriptors[0]).toEqual(r6(orig[0]));
-      expect((await admin.get('/api/faces')).body.find((f) => f.id === ali).descriptors).toHaveLength(9);
+      expect((await owner.get('/api/faces')).body.find((f) => f.id === ali).descriptors).toHaveLength(9);
       expect((await admin.get(`/api/members/${ali}/face`)).body).toMatchObject({ shots: 8, learned: 1 });
       expect((await query("SELECT detail FROM audit WHERE action = 'FACE_LEARNED'")).rows).toEqual([{ detail: 'Ali' }]);
     });
@@ -160,7 +167,7 @@ describe.runIf(hasDb)('face check-in API', () => {
       expect(row.learned[0]).toEqual(secondOldest);
       expect(row.learned[11]).toEqual(r6(fresh));
       expect(row.descriptors).toEqual(orig.map(r6));
-      expect((await admin.get('/api/faces')).body.find((f) => f.id === ali).descriptors).toHaveLength(20);
+      expect((await owner.get('/api/faces')).body.find((f) => f.id === ali).descriptors).toHaveLength(20);
     });
 
     it('DELETE .../face/learned forgets the learned views, keeps the enrolment, and is staff only', async () => {
@@ -187,42 +194,42 @@ describe.runIf(hasDb)('face check-in API', () => {
       await admin.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(1)] });
     });
     it('without a query it is still the plain array', async () => {
-      expect(Array.isArray((await admin.get('/api/faces')).body)).toBe(true);
+      expect(Array.isArray((await owner.get('/api/faces')).body)).toBe(true);
     });
     it('returns now, the changed rows, and every enrolled id', async () => {
-      const r = (await admin.get('/api/faces?since=1970-01-01T00:00:00Z')).body;
+      const r = (await owner.get('/api/faces?since=1970-01-01T00:00:00Z')).body;
       expect(Object.keys(r).sort()).toEqual(['ids', 'names', 'now', 'rows']);
       expect(r.ids).toEqual([ali]); expect(r.rows.map((x) => x.id)).toEqual([ali]); expect(r.names).toEqual({ [ali]: 'Ali' });
       expect(r.rows[0].descriptors).toHaveLength(1); expect(new Date(r.now).toISOString()).toBe(r.now);
       /* nothing changed after `now`: no rows, but the ids are still all there */
-      const again = (await admin.get('/api/faces?since=' + encodeURIComponent(iso(Date.now() + 60000)))).body;
+      const again = (await owner.get('/api/faces?since=' + encodeURIComponent(iso(Date.now() + 60000)))).body;
       expect(again.rows).toEqual([]); expect(again.ids).toEqual([ali]);
     });
     it('enrolling, learning and deleting move the cursor', async () => {
       await query("UPDATE faces SET updated_at = '2000-01-01' WHERE client = $1", [ali]);
-      const t0 = (await admin.get('/api/faces?since=1970-01-01T00:00:00Z')).body.now;   /* 5 s before the server's clock, on purpose */
+      const t0 = (await owner.get('/api/faces?since=1970-01-01T00:00:00Z')).body.now;   /* 5 s before the server's clock, on purpose */
       await admin.put(`/api/members/${bob}/face`, { consent: true, model: 'sface', descriptors: [vec(77)] });
-      let r = (await admin.get('/api/faces?since=' + encodeURIComponent(t0))).body;
+      let r = (await owner.get('/api/faces?since=' + encodeURIComponent(t0))).body;
       expect(r.rows.map((x) => x.id)).toEqual([bob]); expect(r.ids.sort()).toEqual([ali, bob].sort());
       await admin.del(`/api/members/${bob}/face`);
-      r = (await admin.get('/api/faces?since=' + encodeURIComponent(iso(Date.now() + 1000)))).body;
+      r = (await owner.get('/api/faces?since=' + encodeURIComponent(iso(Date.now() + 1000)))).body;
       expect(r.ids).toEqual([ali]);   /* gone from the list, so the client drops him */
       /* learning (and clearing) set updated_at too */
       await query("UPDATE faces SET updated_at = '2000-01-01', learned_at = NULL WHERE client = $1", [ali]);
       const before = iso(Date.now() - 1000);
       const d = unit1(vec(1), vec(2));
       expect((await admin.post(`/api/members/${ali}/face/learn`, { descriptor: d })).body.added).toBe(true);
-      expect((await admin.get('/api/faces?since=' + encodeURIComponent(before))).body.rows[0].descriptors).toHaveLength(2);
+      expect((await owner.get('/api/faces?since=' + encodeURIComponent(before))).body.rows[0].descriptors).toHaveLength(2);
       await query("UPDATE faces SET updated_at = '2000-01-01' WHERE client = $1", [ali]);
       await admin.del(`/api/members/${ali}/face/learned`);
-      expect((await admin.get('/api/faces?since=' + encodeURIComponent(before))).body.rows[0].descriptors).toHaveLength(1);
+      expect((await owner.get('/api/faces?since=' + encodeURIComponent(before))).body.rows[0].descriptors).toHaveLength(1);
     });
     it('only the current engine, staff only, and a bad time is a 400', async () => {
       await query("UPDATE faces SET model = 'faceapi' WHERE client = $1", [ali]);
-      const r = (await admin.get('/api/faces?since=1970-01-01T00:00:00Z')).body;
+      const r = (await owner.get('/api/faces?since=1970-01-01T00:00:00Z')).body;
       expect(r.rows).toEqual([]); expect(r.ids).toEqual([]);
       await query("UPDATE faces SET model = 'sface' WHERE client = $1", [ali]);
-      expect((await admin.get('/api/faces?since=yesterday')).status).toBe(400);
+      expect((await owner.get('/api/faces?since=yesterday')).status).toBe(400);
       expect((await member.get('/api/faces?since=1970-01-01T00:00:00Z')).status).toBe(403);
     });
   });
@@ -234,7 +241,7 @@ describe.runIf(hasDb)('face check-in API', () => {
     });
 
     it('are never offered for matching', async () => {
-      expect((await admin.get('/api/faces')).body).toEqual([]);
+      expect((await owner.get('/api/faces')).body).toEqual([]);
     });
 
     it('still show up in the profile status, tagged with their model', async () => {
@@ -251,7 +258,7 @@ describe.runIf(hasDb)('face check-in API', () => {
     it('come back to matching after a new enrolment', async () => {
       await admin.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(3)] });
       expect((await admin.get(`/api/members/${ali}/face`)).body).toMatchObject({ model: 'sface', shots: 1 });
-      expect((await admin.get('/api/faces')).body.map((f) => f.id)).toEqual([ali]);
+      expect((await owner.get('/api/faces')).body.map((f) => f.id)).toEqual([ali]);
       expect((await admin.post(`/api/members/${ali}/face/learn`, { descriptor: unit1(vec(3), vec(20)) })).body.added).toBe(true);
     });
 
@@ -259,14 +266,121 @@ describe.runIf(hasDb)('face check-in API', () => {
       await query("DELETE FROM faces WHERE client = $1", [ali]);
       await query("INSERT INTO faces (client, descriptors, consent_at) VALUES ($1, '[]', now())", [ali]);
       expect((await admin.get(`/api/members/${ali}/face`)).body.model).toBe('faceapi');
-      expect((await admin.get('/api/faces')).body).toEqual([]);
+      expect((await owner.get('/api/faces')).body).toEqual([]);
     });
   });
 
   it('members and anonymous users get nothing', async () => {
     expect((await member.get('/api/faces')).status).toBe(403);
+    expect((await admin.get('/api/faces')).status).toBe(403);   /* deprecated download: owner only */
+    expect((await admin.get('/api/faces?since=1970-01-01T00:00:00Z')).status).toBe(403);
     expect((await member.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(1)] })).status).toBe(403);
     expect((await request(app).get('/api/faces')).status).toBe(401);
+  });
+
+  /* ===== POST /api/faces/match: the templates stay on the server ===== */
+  describe('POST /api/faces/match (server-side matching)', () => {
+    const match = (d) => admin.post('/api/faces/match', { descriptor: d });
+    const mix = (a, b) => { const v = a.map((x, i) => x + b[i]), n = Math.hypot(...v); return v.map((x) => x / n); };
+    let bob, carol;
+    beforeAll(async () => {
+      await query('DELETE FROM faces');
+      _resetFaceCache();
+      bob = (await admin.post('/api/members', { name: 'Bob' })).body.id;
+      carol = (await admin.post('/api/members', { name: 'Carol' })).body.id;
+      await admin.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(11), vec(12), vec(13)] });
+      await admin.put(`/api/members/${bob}/face`, { consent: true, model: 'sface', descriptors: [vec(21), vec(22)] });
+    });
+    beforeEach(() => _resetRate());
+
+    it('names the member when the face is close and clearly ahead of the others', async () => {
+      const r = await match(vec(11));
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ id: ali, name: 'Ali', reason: 'ok' });
+      expect(r.body.distance).toBeLessThan(0.01);
+      expect(r.body.margin).toBeGreaterThan(1);
+      expect(Object.keys(r.body).sort()).toEqual(['distance', 'id', 'margin', 'name', 'reason']);   /* nothing about anybody else */
+      expect((await match(vec(21))).body).toMatchObject({ id: bob, name: 'Bob', reason: 'ok' });
+    });
+
+    it('uses the mean of the enrolment shots too (a face between the shots still matches)', async () => {
+      const m = vec(11).map((x, i) => x + vec(12)[i] + vec(13)[i]), n = Math.hypot(...m);
+      expect((await match(m.map((x) => x / n))).body).toMatchObject({ id: ali, reason: 'ok' });
+    });
+
+    it('does not match a stranger: id and name are null, the reason is far', async () => {
+      const r = await match(vec(99));
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ id: null, name: null, reason: 'far' });
+      expect(r.body.distance).toBeGreaterThan(1.1);
+    });
+
+    it('does not guess between two look-alikes (close-call)', async () => {
+      const r = await match(mix(vec(11), vec(21)));
+      expect(r.body).toMatchObject({ id: null, name: null, reason: 'close-call' });
+      expect(r.body.margin).toBeLessThan(0.1);
+    });
+
+    it('says reason none when nobody is enrolled (distance and margin are null, not Infinity)', async () => {
+      await query('DELETE FROM faces'); _resetFaceCache();
+      const r = await match(vec(11));
+      expect(r.body).toEqual({ id: null, name: null, distance: null, margin: null, reason: 'none' });
+      await admin.put(`/api/members/${ali}/face`, { consent: true, model: 'sface', descriptors: [vec(11), vec(12), vec(13)] });
+      await admin.put(`/api/members/${bob}/face`, { consent: true, model: 'sface', descriptors: [vec(21), vec(22)] });
+    });
+
+    it('is staff only', async () => {
+      expect((await request(app).post('/api/faces/match').send({ descriptor: vec(11) })).status).toBe(401);
+      expect((await member.post('/api/faces/match', { descriptor: vec(11) })).status).toBe(403);
+    });
+
+    it('refuses a descriptor that is not 128 finite numbers of unit length', async () => {
+      const bad = [undefined, null, 'x', [], vec(11).slice(1), [...vec(11), 0], vec(11).map((x) => x * 2), vec(11).map(() => 0),
+        vec(11).map((x, i) => (i === 0 ? 'a' : x)), vec(11).map((x, i) => (i === 0 ? null : x)), vec(11).map((x) => x * 1.06)];
+      for (const d of bad) { _resetRate(); expect((await match(d)).status).toBe(400); }   /* 13 calls: keep under the 10/s limit */
+      _resetRate();
+      expect((await admin.post('/api/faces/match', {})).status).toBe(400);
+      expect((await match(vec(11).map((x) => x * 1.04))).status).toBe(200);   /* inside the +-0.05 */
+      expect((await match(vec(11).map((x) => x * 0.96))).status).toBe(200);
+    });
+
+    it('limits one session to 10 a second (429 with Retry-After), and other sessions are not affected', async () => {
+      const rs = await Promise.all(Array.from({ length: 14 }, () => match(vec(11))));
+      const codes = rs.map((r) => r.status);
+      expect(codes.filter((c) => c === 200).length).toBe(10);
+      expect(codes.filter((c) => c === 429).length).toBe(4);
+      expect(rs.find((r) => r.status === 429).headers['retry-after']).toBe('1');
+      const other = as(await signIn('admin', 'admin123'));   /* a second login = a second session */
+      expect((await other.post('/api/faces/match', { descriptor: vec(11) })).status).toBe(200);
+    });
+
+    it('sees an enrolment at once (the cache is refreshed by the write), and a deletion too', async () => {
+      expect((await match(vec(31))).body.id).toBe(null);   /* loads the cache without Carol */
+      await admin.put(`/api/members/${carol}/face`, { consent: true, model: 'sface', descriptors: [vec(31)] });
+      expect((await match(vec(31))).body).toMatchObject({ id: carol, name: 'Carol' });
+      await admin.put(`/api/members/${carol}/face`, { consent: true, model: 'sface', descriptors: [vec(32)] });   /* replaced */
+      expect((await match(vec(31))).body.id).toBe(null);
+      expect((await match(vec(32))).body.id).toBe(carol);
+      await admin.del(`/api/members/${carol}/face`);
+      expect((await match(vec(32))).body.id).toBe(null);
+    });
+
+    it('matches a learned view, and forgets it when the learned views are cleared', async () => {
+      const probe = (() => { const v = vec(11).map((x, i) => x + 2.5 * vec(1500)[i]), n = Math.hypot(...v); return v.map((x) => x / n); })();   /* ~1.12 from the shot: too far on its own */
+      expect((await match(probe)).body).toMatchObject({ id: null, reason: 'far' });
+      await query('UPDATE faces SET learned = $2, updated_at = now() WHERE client = $1', [ali, JSON.stringify([probe])]);
+      _resetFaceCache();
+      expect((await match(probe)).body).toMatchObject({ id: ali, name: 'Ali', reason: 'ok' });
+      expect((await admin.del(`/api/members/${ali}/face/learned`)).body.removed).toBe(1);   /* the route refreshes the cache itself */
+      expect((await match(probe)).body).toMatchObject({ id: null, reason: 'far' });
+    });
+
+    it('picks up changes made behind its back within a few seconds (a restore, a hand edit)', async () => {
+      await match(vec(11));   /* cache loaded */
+      await query("DELETE FROM faces WHERE client = $1", [bob]);   /* no invalidateFaces() call: only the periodic stamp check can notice */
+      await new Promise((r) => setTimeout(r, 5200));
+      expect((await match(vec(21))).body.id).toBe(null);
+    }, 15000);
   });
 
   it('does not block other /api routes for members', async () => {

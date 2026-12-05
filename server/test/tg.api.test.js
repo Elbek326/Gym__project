@@ -460,7 +460,7 @@ describe.runIf(hasDb)('telegram bot for members', () => {
       const tgPage = await request(app).get('/?tg=1');
       expect(tgPage.headers['content-security-policy']).toContain("frame-ancestors 'self' https://web.telegram.org https://*.telegram.org");
       expect(tgPage.headers['x-frame-options']).toBeUndefined();
-      expect(tgPage.headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
+      expect(tgPage.headers['content-security-policy']).toContain("script-src 'self';");   /* OpenCV's eval lives in the face worker's own CSP now */
       const plain = await request(app).get('/');
       expect(plain.headers['content-security-policy']).toContain("frame-ancestors 'self'");
       expect(plain.headers['content-security-policy']).not.toContain('telegram');
@@ -473,7 +473,8 @@ describe.runIf(hasDb)('telegram bot for members', () => {
       expect(csp).toContain("style-src 'self' 'unsafe-inline'");
       expect(csp).toContain("font-src 'self' data:");
       expect(csp).not.toMatch(/(style|font)-src[^;]*https:/);
-      expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'");
+      expect(csp).toContain("script-src 'self';");
+      expect(csp).not.toContain('unsafe-eval');
     });
     it('face models are cached for a year and immutable; other root files are not', async () => {
       const m = await request(app).get('/models/face_detection_yunet_2023mar.onnx?v=abcdef012345');

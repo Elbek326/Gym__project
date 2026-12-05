@@ -1,3 +1,5 @@
+-- HOW TO ROLL BACK: DROP TABLE tg_reminders, tg_chats, tg_links; then DELETE FROM schema_migrations WHERE name = '008_telegram.sql';
+-- Cost: every member's Telegram link and the report chats are removed; members sign in to the bot again. Roll back 011 first.
 -- 008: the Telegram bot for members (clients).
 -- tg_links: which Telegram account is signed in as which MEMBER account. One Telegram user = one member account
 --   (re-linking replaces the row). chat_id is where the bot writes (a private chat: same number as the user id).

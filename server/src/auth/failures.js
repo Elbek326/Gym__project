@@ -5,11 +5,10 @@
       single source but holds no text anybody typed (people type their password into the username box). Pruned by the cron run.
    2. A username that DOES exist: still one core audit row, but at most one per account per 10 minutes. Further failures in
       that window only raise the count in the SAME row ("Username: bek (3 attempts)"). The first part of the detail stays
-      "Username: <name>", the form the core's owner-hiding filter reads (see hideOwnerFailures in reports.js). */
+      "Username: <name>", the form the core's owner-hiding filter reads (see HIDDEN in src/auditlog.js). */
 import { createHmac } from 'node:crypto';
 import { query } from '../db.js';
 import { audit } from '../audit.js';
-import { refreshRecord } from '../core.js';
 
 const KEEP_DAYS = 30;
 const MAX_ROWS = 200000;          /* a hard cap on top of the age limit */
@@ -34,8 +33,7 @@ export async function recordAccountFailureAudit(userId, username, now = Date.now
   if (w) {
     w.count++;
     if (w.id) {
-      await query(`UPDATE audit SET detail = $2 WHERE id = $1`, [w.id, `Username: ${username} (${w.count} attempts)`]);
-      await refreshRecord('audit', w.id);
+      await query(`UPDATE audit SET detail = $2 WHERE id = $1`, [w.id, `Username: ${username} (${w.count} attempts)`]);   /* audit is not in memory: SQL is all there is */
     }
     return;
   }

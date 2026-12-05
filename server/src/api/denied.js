@@ -1,19 +1,11 @@
 import GYM from '../../../client/src/core/gym.js';
 import { query } from '../db.js';
 
-/* which check-in refusals count as "came, but was not let in". "Already checked in today" is not one: that visit is
-   already on the list. Matched on the core's own messages (see checkIn in client/src/core/gym.js). */
-const REASONS = [
-  [/ is frozen\. /, 'frozen'],
-  [/ has no active subscription\.$/, 'no_plan'],
-  [/ has no sessions left\.$/, 'finished'],
-  [/^The subscription of .+ expired on /, 'expired'],
-  [/ is not a training day for /, 'not_training_day'],
-  [/^Plan starts on /, 'not_started']
-];
-export function deniedReason(message) {
-  const hit = REASONS.find(([re]) => re.test(String(message || '')));
-  return hit ? hit[1] : null;
+/* which check-in refusals count as "came, but was not let in", by the AppError `code` of checkIn (client/src/core/gym.js).
+   "already_in" is not one: that visit is already on the list. The stored reason is the code itself. */
+const REASONS = new Set(['frozen', 'no_plan', 'finished', 'expired', 'not_training_day', 'not_started']);
+export function deniedReason(code) {
+  return REASONS.has(code) ? code : null;
 }
 
 /* the denied arrivals live in SQL, not in the core, so the core's change counter does not move when one is added or the

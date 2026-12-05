@@ -2,9 +2,8 @@ import { Router } from 'express';
 import GYM from '../../../client/src/core/gym.js';
 import { query } from '../db.js';
 import { config } from '../config.js';
-import { audit } from '../audit.js';
 import { recordAccountFailureAudit, recordUnknownFailure } from './failures.js';
-import { refreshRecord } from '../core.js';
+import { call } from '../api/call.js';
 import { HttpError } from '../http.js';
 import { COOKIE, cookieOptions, createSession, destroySession, destroyOtherSessions } from './sessions.js';
 import { accountLockedFor, lockedFor, recordAccountFailure, recordAccountSuccess, recordFailure, recordSuccess } from './lockout.js';
@@ -64,18 +63,12 @@ authRouter.get('/me', (req, res) => {
   res.json({ user: req.user ? publicUser(req.user) : null, ...(req.tg ? { tg: req.tg.state } : {}) });
 });
 
-/* same rules and messages as the core's changeOwnPassword() */
+/* Through the core (changeOwnPassword): it checks the current password, the minimum length (10 for staff, 8 for members),
+   saves the new hash with the row's version and writes the PASSWORD_CHANGED audit row, all in one queued save. A plain SQL
+   UPDATE here would race with a queued save that still holds the old hash. */
 authRouter.post('/password', requireUser, async (req, res) => {
   const { current, next, confirm } = req.body || {};
-  const u = req.user;
-  if (!(await GYM.verifyPassword(String(current || ''), u.password))) throw new HttpError(400, 'Current password is wrong.');
-  /* a longer minimum for staff (they can change money and see every member); existing short passwords still sign in */
-  const min = u.role === 'member' ? 8 : 10;
-  if (String(next || '').length < min) throw new HttpError(400, `New password must be at least ${min} characters.`);
-  if (next !== confirm) throw new HttpError(400, 'The new passwords do not match.');
-  await query('UPDATE users SET password = $1 WHERE id = $2', [await GYM.hashPassword(String(next)), u.id]);
-  await refreshRecord('users', u.id);                   /* the core's copy must not keep the old hash */
-  await destroyOtherSessions(u.id, req.sessionToken);   /* a stolen session elsewhere stops working */
-  await audit('PASSWORD_CHANGED', u.username, u.id);
+  await call(req, (G) => G.changeOwnPassword(current, next, confirm));
+  await destroyOtherSessions(req.user.id, req.sessionToken);   /* a stolen session elsewhere stops working */
   res.json({ ok: true });
 });

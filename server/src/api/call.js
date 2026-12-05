@@ -1,12 +1,9 @@
 import { run } from '../core.js';
 import { HttpError } from '../http.js';
 
-/* the core's user-facing rule messages, mapped to the HTTP status that fits them; anything else is 400 */
-const STATUS = [
-  [/^Please sign in first\.$/, 401],
-  [/^Only (staff|an admin|an owner) can do this\.$|^You can only open your own profile\.$/, 403],
-  [/not found\.?$/i, 404]
-];
+/* the core's rule errors carry a stable `code` (AppError in client/src/core/gym.js); the message is only text for people.
+   The HTTP status comes from the code, anything not listed here (validation, the check-in refusals...) is 400. */
+const STATUS = { sign_in: 401, forbidden: 403, not_found: 404 };
 
 /* nobody but an owner may learn that an owner exists: in every answer to anyone else, the author name ("by") of
    anything an owner recorded (payments, income, sales, ...) is blanked. The audit log already drops those rows
@@ -38,8 +35,9 @@ export async function call(req, fn) {
     });
   } catch (err) {
     if (err && err.name === 'AppError') {
-      const hit = STATUS.find(([re]) => re.test(err.message));
-      throw new HttpError(hit ? hit[1] : 400, err.message);
+      const e = new HttpError(STATUS[err.code] || 400, err.message);
+      e.code = err.code;   /* callers that care (the check-in route) read the reason from the code, not the text */
+      throw e;
     }
     throw err;
   }

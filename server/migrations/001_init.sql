@@ -1,3 +1,7 @@
+-- HOW TO ROLL BACK (by hand, nothing runs this): this is the base of everything, so the only real rollback is to restore a
+-- backup into an empty database (or drop the database and create it again). DROP TABLE audit, sales, txns, visits,
+-- expenses, products, measurements, subs, clients, users CASCADE; deletes ALL gym data: take a backup first.
+-- Then: DELETE FROM schema_migrations WHERE name = '001_init.sql'; (or all rows, to start from nothing).
 -- 001: the ten tables of the GYM core, one row per record (no daily shards).
 -- Ids stay TEXT so records from the artifact backup keep their ids on import (stage 7).
 -- Dates are DATE ('YYYY-MM-DD'), created_at is Asia/Tashkent local time without zone, as in the core.

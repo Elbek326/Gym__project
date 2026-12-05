@@ -32,6 +32,13 @@ function allowTelegramFraming(res) {
   res.removeHeader('X-Frame-Options');
 }
 
+/* The Face ID worker (client/src/face/worker.js, built as assets/face-worker-<hash>.js, see client/vite.config.js). A dedicated
+   worker takes its Content-Security-Policy from the response headers of ITS OWN script (CSP3, "initialize a global object's CSP
+   list": only blob:/data:/about: workers inherit the page's), so eval is allowed in the worker and nowhere else. The policy
+   still pins everything to this origin, and a worker has no DOM to inject into. */
+export const WORKER_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'";
+export const WORKER_FILE = /^face-worker-[\w-]+\.js$/;
+
 export const RESTORE_PATH = '/api/admin/backup/restore';
 
 /* builds the Express app without listening, so tests can use it directly */
@@ -40,14 +47,13 @@ export function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);   /* behind the host's proxy, req.ip is the real client IP (see config.js) */
   app.use(requestLog());   /* a line for every 5xx and every slow request, nothing else (src/obs.js) */
-  /* helmet's default CSP, with two additions that Face ID needs (OpenCV, opencv.js):
-     'wasm-unsafe-eval' lets the browser compile its WebAssembly, and 'unsafe-eval' lets its Emscripten bindings build
-     functions with new Function(). Inline and foreign scripts stay blocked ('self' only, script-src-attr 'none').
-     A stricter alternative is to run OpenCV in a Web Worker served with its own policy. */
+  /* helmet's default CSP: scripts are 'self' only (no eval, no inline, script-src-attr 'none'). Face ID's OpenCV runs in a Web
+     Worker whose script is served with its OWN, looser policy (WORKER_CSP below, applied to that one file only), because
+     opencv.js needs 'wasm-unsafe-eval' and 'unsafe-eval' (its Emscripten bindings build functions with new Function()). */
   /* Styles and fonts are the site's own: helmet's defaults also allow any https: origin for both, which nothing needs
      now that the fonts are self-hosted. 'unsafe-inline' stays for style only (the pages set inline style attributes). */
   app.use(helmet({ contentSecurityPolicy: { directives: {
-    scriptSrc: ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"],
+    scriptSrc: ["'self'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
     fontSrc: ["'self'", 'data:']
   } } }));
@@ -98,6 +104,7 @@ export function createApp() {
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
   if (existsSync(path.join(dist, 'index.html'))) {
     /* assets: a pre-compressed .br / .gz next to the file is sent when the browser accepts it (src/precompressed.js), else the plain file */
+    app.use('/assets', (req, res, next) => { if (WORKER_FILE.test(req.path.slice(1))) res.setHeader('Content-Security-Policy', WORKER_CSP); next(); });
     app.use('/assets', precompressed(path.join(dist, 'assets')), express.static(path.join(dist, 'assets'), { immutable: true, maxAge: '1y' }));
     /* the face models never change under one file name, and the client asks for models/<file>?v=<hash of the pinned file>,
        so a new model is a new URL: a year-long cache is safe and the models are downloaded once per device */

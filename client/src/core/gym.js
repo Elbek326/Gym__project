@@ -18,8 +18,14 @@ var GYM = (function () {
   var TABLES = ['users', 'clients', 'subs', 'measurements', 'products', 'expenses', 'visits', 'txns', 'sales', 'audit'];
   var PBKDF2_ITER = 150000;
 
+  /* A rule error. `code` is the stable, machine-readable kind (the message is English text for people and may be reworded):
+       validation  the input is not acceptable (the default)       sign_in    nobody is signed in
+       forbidden   signed in, but not allowed                      not_found  the member / product / user does not exist
+       check-in refusals: already_in, frozen, expired, finished, no_plan, not_training_day, not_started
+       no_sessions sessions cannot be added to a plan that is not session-based
+     The server maps codes to HTTP statuses and reason codes; it never reads the message. */
   class AppError extends Error {
-    constructor(m) { super(m); this.name = 'AppError'; }
+    constructor(m, code) { super(m); this.name = 'AppError'; this.code = code || 'validation'; }
   }
 
   /* ---------- time (Asia/Tashkent) and dates as YYYY-MM-DD strings ---------- */
@@ -82,6 +88,9 @@ var GYM = (function () {
   /* persistence hooks, filled in by the page */
   var Store = {
     readOnly: false,
+    /* true (browser, tests): audit rows live in S.audit like every table. false (the server): audit rows are NOT kept in
+       memory, only handed to Store.write('audit', row) to be saved: the log can be far larger than everything else. */
+    keepAudit: true,
     write: function () {}, remove: function () {}, replaceAll: function () {}
   };
   function needWrite() {
@@ -279,20 +288,20 @@ var GYM = (function () {
   /* the roles this user may give on the User Roles page: an admin never sees 'owner' */
   function rolesFor(u) { return isOwner(u) ? ROLES.slice() : isStaff(u) ? ROLES.filter(function (r) { return r !== OWNER_ROLE; }) : []; }
   function me() { var u = sessionUserId ? S.users[sessionUserId] || null : null; return roleOk(u) ? u : null; }
-  function requireUser() { var u = me(); if (!u) throw new AppError('Please sign in first.'); return u; }
+  function requireUser() { var u = me(); if (!u) throw new AppError('Please sign in first.', 'sign_in'); return u; }
   function requireStaff() {
     var u = requireUser();
-    if (!isStaff(u)) throw new AppError('Only staff can do this.');
+    if (!isStaff(u)) throw new AppError('Only staff can do this.', 'forbidden');
     return u;
   }
   function requireAdmin() {
     var u = requireUser();
-    if (!isStaff(u)) throw new AppError('Only an admin can do this.');
+    if (!isStaff(u)) throw new AppError('Only an admin can do this.', 'forbidden');
     return u;
   }
   function requireOwner() {
     var u = requireUser();
-    if (!isOwner(u)) throw new AppError('Only an owner can do this.');
+    if (!isOwner(u)) throw new AppError('Only an owner can do this.', 'forbidden');
     return u;
   }
   /* why this user may not sign in, or null. Accounts with a removed role are kept in the list so an admin can fix them. */
@@ -304,7 +313,10 @@ var GYM = (function () {
   function memberUserOf(cid) { return values('users').find(function (u) { return u.role === MEMBER_ROLE && u.client === cid; }) || null; }
   function audit(action, detail) {
     var n = now(); var u = me();
-    put('audit', { id: uid(), d: n.date, action: action, detail: detail || '', created_at: n.iso, by: u ? u.username : 'anonymous' });
+    var rec = { id: uid(), d: n.date, action: action, detail: detail || '', created_at: n.iso, by: u ? u.username : 'anonymous' };
+    if (Store.keepAudit) return put('audit', rec);
+    needWrite(); Store.write('audit', rec);
+    return rec;
   }
 
   /* ---------- password hashing: PBKDF2-SHA256 via WebCrypto ---------- */
@@ -403,7 +415,7 @@ var GYM = (function () {
   /* the account an admin/owner may manage from the User Roles page, or 'User not found.' */
   function managed(actor, id) {
     var u = S.users[id];
-    if (!u || u.role === MEMBER_ROLE || !canSee(actor, u)) throw new AppError('User not found.');
+    if (!u || u.role === MEMBER_ROLE || !canSee(actor, u)) throw new AppError('User not found.', 'not_found');
     return u;
   }
   /* one rule for every username (staff and member logins): format, and unique across ALL users, ignoring case */
@@ -508,7 +520,7 @@ var GYM = (function () {
      +998 90 123 45 67, 998901234567 and 90 123 45 67 are one number. The server can share it later. */
   function phoneKey(p) { var d = String(p == null ? '' : p).replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : d; }
   function phoneDigits(p) { return String(p || '').replace(/\D/g, ''); }
-  function getClient(id) { var c = S.clients[id]; if (!c) throw new AppError('Member not found.'); return c; }
+  function getClient(id) { var c = S.clients[id]; if (!c) throw new AppError('Member not found.', 'not_found'); return c; }
   function normDays(days) {
     var arr = Array.isArray(days) ? days : String(days || '').split(',');
     var set = {}; arr.forEach(function (d) { d = String(d).trim(); if (WEEK.indexOf(d) >= 0) set[d] = 1; });
@@ -667,7 +679,7 @@ var GYM = (function () {
     var sess = num(f.sessions || 0, 'Sessions', { min: 0, max: 1000, int: true });
     if (!days && !sess) throw new AppError('Enter days or sessions to add.');
     if (days && !s.end_date) throw new AppError('This subscription has no end date to extend.');
-    if (sess && s.sub_type !== 'sessions') throw new AppError('Sessions can only be added to a session-based plan.');
+    if (sess && s.sub_type !== 'sessions') throw new AppError('Sessions can only be added to a session-based plan.', 'no_sessions');
     if (days) s.end_date = addDays(s.end_date, days);
     if (sess) s.total_sessions += sess;
     put('subs', s);
@@ -678,15 +690,15 @@ var GYM = (function () {
   function checkIn(cid) {
     requireStaff(); needWrite();
     var c = getClient(cid); var n = now();
-    if (c.status === 'frozen') throw new AppError(c.name + ' is frozen. Unfreeze the membership first.');
+    if (c.status === 'frozen') throw new AppError(c.name + ' is frozen. Unfreeze the membership first.', 'frozen');
     var s = activeSub(cid);
-    if (!s) throw new AppError(c.name + ' has no active subscription.');
+    if (!s) throw new AppError(c.name + ' has no active subscription.', 'no_plan');
     var st = subState(s, n.date);
-    if (st === 'finished') throw new AppError(c.name + ' has no sessions left.');
-    if (st === 'expired') throw new AppError('The subscription of ' + c.name + ' expired on ' + fmtDate(s.end_date) + '.');
-    if (st === 'not_started') throw new AppError('Plan starts on ' + fmtDate(s.start_date) + '.');
-    if (visitsOf(cid).some(function (v) { return v.visit_date === n.date; })) throw new AppError(c.name + ' already checked in today.');
-    if (c.days && c.days.split(',').indexOf(n.dow) < 0) throw new AppError('Today (' + n.dow + ') is not a training day for ' + c.name + '. Allowed: ' + c.days.replace(/,/g, ', ') + '.');
+    if (st === 'finished') throw new AppError(c.name + ' has no sessions left.', 'finished');
+    if (st === 'expired') throw new AppError('The subscription of ' + c.name + ' expired on ' + fmtDate(s.end_date) + '.', 'expired');
+    if (st === 'not_started') throw new AppError('Plan starts on ' + fmtDate(s.start_date) + '.', 'not_started');
+    if (visitsOf(cid).some(function (v) { return v.visit_date === n.date; })) throw new AppError(c.name + ' already checked in today.', 'already_in');
+    if (c.days && c.days.split(',').indexOf(n.dow) < 0) throw new AppError('Today (' + n.dow + ') is not a training day for ' + c.name + '. Allowed: ' + c.days.replace(/,/g, ', ') + '.', 'not_training_day');
     var v = put('visits', { id: uid(), d: n.date, client: cid, subscription: s.id, visit_date: n.date, visit_time: n.time });
     if (s.sub_type === 'sessions') { s.used_sessions += 1; put('subs', s); }
     audit('CHECK_IN', c.name);
@@ -764,7 +776,7 @@ var GYM = (function () {
     requireStaff(); needWrite();
     var name = reqText(f.name, 'Product name');
     var p = id ? S.products[id] : null;
-    if (id && !p) throw new AppError('Product not found.');
+    if (id && !p) throw new AppError('Product not found.', 'not_found');
     if (values('products').some(function (x) { return x.id !== id && x.name.toLowerCase() === name.toLowerCase(); })) throw new AppError('A product with this name already exists.');
     var price = round2(num(f.price, 'Price', { money: true, min: 0, max: 1e12 }));
     var cost = round2(num(f.cost == null || f.cost === '' ? 0 : f.cost, 'Cost', { money: true, min: 0, max: 1e12 }));
@@ -792,7 +804,7 @@ var GYM = (function () {
   }
   function sellProduct(pid, f) {
     requireStaff(); needWrite();
-    var p = S.products[pid]; if (!p) throw new AppError('Product not found.');
+    var p = S.products[pid]; if (!p) throw new AppError('Product not found.', 'not_found');
     var qty = num(f.qty, 'Quantity', { min: 1, max: 1e6, int: true });
     if (qty > p.stock) throw new AppError('Only ' + p.stock + ' in stock.');
     var cid = f.client || null; if (cid) getClient(cid);
@@ -804,7 +816,7 @@ var GYM = (function () {
   }
   function restockProduct(pid, f) {
     requireStaff(); needWrite();
-    var p = S.products[pid]; if (!p) throw new AppError('Product not found.');
+    var p = S.products[pid]; if (!p) throw new AppError('Product not found.', 'not_found');
     var qty = num(f.qty, 'Quantity', { min: 1, max: 1e6, int: true });
     /* optional new unit cost: it becomes the product's cost and is what the expense is based on */
     var unit = f.unit_cost == null || f.unit_cost === '' ? p.cost : round2(num(f.unit_cost, 'Unit cost', { money: true, min: 0, max: 1e12 }));
@@ -987,7 +999,7 @@ var GYM = (function () {
   function profileData(cid) {
     var u = requireUser();
     var own = u.role === MEMBER_ROLE && u.client === cid;
-    if (!own && !isStaff(u)) throw new AppError('You can only open your own profile.');
+    if (!own && !isStaff(u)) throw new AppError('You can only open your own profile.', 'forbidden');
     var c = S.clients[cid]; if (!c) return null;
     var today = now().date; var acct = memberUserOf(cid);
     function newest(a, b) { return b.created_at.localeCompare(a.created_at); }
@@ -1121,10 +1133,14 @@ var GYM = (function () {
   }
 
   /* ---------- backup and restore (the whole database as one JSON file) ---------- */
-  function exportBackup() {
+  /* `auditRows` (the server): the audit table as { id: row }, read from SQL because the server keeps no audit in memory;
+     this call's own BACKUP row is added to it. Without it the backup takes S.audit (browser, tests). */
+  function exportBackup(auditRows) {
     requireOwner(); var n = now();
-    audit('BACKUP', 'Backup downloaded');
-    return { name: 'gym_' + n.date + '_' + n.time.replace(':', '-') + '.json', text: JSON.stringify({ app: 'gym-manager-pro', version: 1, created_at: n.iso, tables: S }) };
+    var row = audit('BACKUP', 'Backup downloaded');
+    var tables = S;
+    if (auditRows) { tables = Object.assign({}, S); tables.audit = Object.assign({}, auditRows); tables.audit[row.id] = row; }
+    return { name: 'gym_' + n.date + '_' + n.time.replace(':', '-') + '.json', text: JSON.stringify({ app: 'gym-manager-pro', version: 1, created_at: n.iso, tables: tables }) };
   }
   function restoreBackup(text) {
     var actor = requireOwner(); needWrite();
@@ -1150,8 +1166,11 @@ var GYM = (function () {
       if (!self) throw new AppError('The backup has no owner account.');
       self.role = OWNER_ROLE;
     }
+    /* the server keeps no audit in memory: the restored log goes to the saver instead (third argument) */
+    var auditIn = null;
+    if (!Store.keepAudit) { auditIn = ns.audit; ns.audit = Object.create(null); }
     var old = S; S = ns; touch();
-    Store.replaceAll(old, S);
+    Store.replaceAll(old, S, auditIn);
     var stillThere = !!S.users[sessionUserId];
     if (!stillThere) sessionUserId = null;
     return { loggedOut: !stillThere };
@@ -1175,7 +1194,7 @@ var GYM = (function () {
     saveProduct: saveProduct, deleteProduct: deleteProduct, sellProduct: sellProduct, restockProduct: restockProduct,
     addExpense: addExpense, deleteExpense: deleteExpense, addIncome: addIncome, deleteIncome: deleteIncome, financeMonth: financeMonth,
     paginate: paginate, memberRows: memberRows, dashboard: dashboard, attendanceSeries: attendanceSeries, newMembers: newMembers,
-    lostMembers: lostMembers, rankings: rankings, monthlyReport: monthlyReport, exportBackup: exportBackup, restoreBackup: restoreBackup, loadSample: loadSample, removeSample: removeSample, hasSample: hasSample,
+    lostMembers: lostMembers, rankings: rankings, auditHidden: auditHidden, monthlyReport: monthlyReport, exportBackup: exportBackup, restoreBackup: restoreBackup, loadSample: loadSample, removeSample: removeSample, hasSample: hasSample,
     clientName: clientName, audit: audit
   };
 })();

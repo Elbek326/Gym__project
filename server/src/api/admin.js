@@ -4,6 +4,8 @@ import { call } from './call.js';
 import { requireAdmin, requireOwner } from '../auth/middleware.js';
 import { COOKIE, endAccess } from '../auth/sessions.js';
 import { query } from '../db.js';
+import { auditTable } from '../auditlog.js';
+import { invalidateFaces } from '../faceCache.js';
 
 /* admin and owner: staff accounts, sample data. Backup and restore: owner only. */
 export const adminRouter = checkIdParam(Router());
@@ -38,7 +40,8 @@ adminRouter.delete('/users/:id', async (req, res) => {
 /* the whole database as one JSON file, same format as the artifact's backup (old backups restore here).
    It contains password hashes so accounts survive a restore: keep backup files private. */
 adminRouter.get('/backup', requireOwner, async (req, res) => {
-  const b = await call(req, (G) => G.exportBackup());
+  /* the core keeps no audit rows in memory: the log is read from SQL (inside the queue, so no save runs meanwhile) */
+  const b = await call(req, async (G) => G.exportBackup(await auditTable()));
   res.setHeader('Content-Disposition', `attachment; filename="${b.name}"`);
   res.type('application/json').send(b.text);
 });
@@ -57,6 +60,7 @@ adminRouter.post('/backup/restore', requireOwner, json({ limit: '50mb' }), async
   });
   await restoreFaces(text);
   res.clearCookie(COOKIE, { path: '/' });
+  invalidateFaces();   /* faces of members missing from the backup are gone: match against the new set at once */
   res.json({ ok: true, signedOut: true });
 });
 

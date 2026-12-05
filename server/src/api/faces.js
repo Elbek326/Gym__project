@@ -3,11 +3,12 @@ import GYM from '../../../client/src/core/gym.js';
 import { query, tx } from '../db.js';
 import { distance } from '../../../client/src/face/match.js';
 import { audit } from '../audit.js';
-import { requireStaff } from '../auth/middleware.js';
+import { requireOwner, requireStaff } from '../auth/middleware.js';
+import { invalidateFaces, matchDescriptor, rateOk, validDescriptor } from '../faceCache.js';
 import { HttpError, checkIdParam } from '../http.js';
 
-/* face check-in data. Matching happens in the reception browser; the server only keeps descriptors
-   (no images) and hands them to staff screens. Check-in itself uses the normal POST /members/:id/checkin,
+/* face check-in data. Matching happens HERE (POST /faces/match, see faceCache.js): the server keeps descriptors (no images)
+   and they never leave it, the reception browser sends one live descriptor and gets a name back. Check-in itself uses the normal POST /members/:id/checkin,
    so every check-in rule (plan, frozen, once a day, training days) still applies. */
 export const facesRouter = checkIdParam(Router());
 /* staff only, set per route: this router is mounted at /api, so a router-wide guard would also block other /api paths */
@@ -48,9 +49,11 @@ async function member(id) {
    record changed since then (enrolled, replaced, learned or cleared), `ids` is everybody enrolled right now (so the client
    can drop who is gone), `names` maps each id to the member's current name (a rename does not change the face record).
    `now` is the time to send as the next `since`; it is 5 seconds early on purpose, so a save that was still in flight when
-   this answer was read is delivered again next time (the client replaces rows by id, so a repeat is harmless). */
+   this answer was read is delivered again next time (the client replaces rows by id, so a repeat is harmless).
+   DEPRECATED: the client no longer downloads templates (it uses POST /faces/match). Kept for one more version for old tabs,
+   and now OWNER ONLY, so an admin session cannot copy every member's face template. Remove it next version. */
 const SINCE_OVERLAP_S = 5;
-facesRouter.get('/faces', requireStaff, async (req, res) => {
+facesRouter.get('/faces', requireOwner, async (req, res) => {
   /* no photo: the reception matcher uses only id, name and descriptors (client/src/face/watcher.js), and every photo added ~40 KB to this list */
   const cols = `c.id, c.name, f.descriptors || f.learned AS descriptors`;
   if (req.query.since === undefined) {
@@ -65,6 +68,20 @@ facesRouter.get('/faces', requireStaff, async (req, res) => {
     query(`SELECT c.id, c.name FROM faces f JOIN clients c ON c.id = f.client WHERE f.model = $1 ORDER BY c.name`, [MODEL])
   ]);
   res.json({ now: now.rows[0].t, rows: rows.rows, ids: all.rows.map((x) => x.id), names: Object.fromEntries(all.rows.map((x) => [x.id, x.name])) });
+});
+
+/* who is this face? { descriptor: [128 numbers, unit length +-0.05] } -> { id, name, distance, margin, reason }.
+   Same rules as the browser used to apply (client/src/face/match.js): the best distance over a member's shots, their mean and
+   their learned views must be under THRESHOLD and clearly ahead of the runner-up (MARGIN); id and name are null otherwise.
+   Check-in itself is still POST /members/:id/checkin, so every check-in rule still applies. At most 10 a second per session. */
+facesRouter.post('/faces/match', requireStaff, async (req, res) => {
+  if (!rateOk(req.sessionToken || req.user.id)) {
+    res.setHeader('Retry-After', '1');
+    throw new HttpError(429, 'Too many face checks. Wait a moment.');
+  }
+  const d = (req.body || {}).descriptor;
+  if (!validDescriptor(d)) throw new HttpError(400, 'The face data is not valid. Try again.');
+  res.json(await matchDescriptor(d));
 });
 
 facesRouter.get('/members/:id/face', requireStaff, async (req, res) => {
@@ -84,6 +101,7 @@ facesRouter.put('/members/:id/face', requireStaff, async (req, res) => {
                ON CONFLICT (client) DO UPDATE SET descriptors = EXCLUDED.descriptors, learned = '[]', learned_at = NULL, consent_at = EXCLUDED.consent_at,
                  created_by = EXCLUDED.created_by, model = EXCLUDED.model, updated_at = now()`,
     [c.id, JSON.stringify(d), GYM.now().iso, req.user.username, MODEL]);
+  invalidateFaces();
   await audit('FACE_ENROLLED', c.name, req.user.id);
   res.json({ ok: true, shots: d.length });
 });
@@ -123,7 +141,7 @@ facesRouter.post('/members/:id/face/learn', requireStaff, async (req, res) => {
     await db.query('UPDATE faces SET learned = $2, learned_at = now(), updated_at = now() WHERE client = $1', [c.id, JSON.stringify(next)]);
     return { added: true, learned: next };
   });
-  if (out.added) await audit('FACE_LEARNED', c.name, req.user.id);
+  if (out.added) { invalidateFaces(); await audit('FACE_LEARNED', c.name, req.user.id); }
   res.json({ ok: true, added: out.added, reason: out.reason, learned: out.learned.length });
 });
 
@@ -134,6 +152,7 @@ facesRouter.delete('/members/:id/face/learned', requireStaff, async (req, res) =
                           FROM (SELECT jsonb_array_length(learned) AS n FROM faces WHERE client = $1) old
                          WHERE f.client = $1 AND old.n > 0 RETURNING old.n`, [c.id]);
   const removed = r.rowCount ? r.rows[0].n : 0;
+  if (removed) invalidateFaces();
   if (removed) await audit('FACE_LEARNED_CLEARED', c.name, req.user.id);
   res.json({ ok: true, removed });
 });
@@ -141,6 +160,7 @@ facesRouter.delete('/members/:id/face/learned', requireStaff, async (req, res) =
 facesRouter.delete('/members/:id/face', requireStaff, async (req, res) => {
   const c = await member(req.params.id);
   const r = await query('DELETE FROM faces WHERE client = $1', [c.id]);
+  invalidateFaces();
   if (r.rowCount) await audit('FACE_DELETED', c.name, req.user.id);
   res.json({ ok: true, deleted: r.rowCount > 0 });
 });

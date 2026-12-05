@@ -76,7 +76,9 @@ describe('phone spellings share one key', () => {
 
 import { deniedReason } from '../src/api/denied.js';
 describe('denied reasons', () => {
-  it('maps the not-yet-started plan', () => {
-    expect(deniedReason('Plan starts on 05.12.2026.')).toBe('not_started');
+  it('maps the check-in refusal codes; "already_in" and unknown codes are not a denied arrival', () => {
+    expect(deniedReason('not_started')).toBe('not_started');
+    expect(deniedReason('already_in')).toBeNull();
+    expect(deniedReason('Plan starts on 05.12.2026.')).toBeNull();   /* the text no longer matters */
   });
 });

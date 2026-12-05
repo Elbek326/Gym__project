@@ -4,6 +4,7 @@ import { requireStaff, requireUser } from '../auth/middleware.js';
 import { HttpError } from '../http.js';
 import GYM from '../../../client/src/core/gym.js';
 import { notModified } from '../etag.js';
+import { listAudit } from '../auditlog.js';
 
 /* read-only views: dashboard, analytics, rankings, audit log */
 export const reportsRouter = Router();
@@ -68,26 +69,8 @@ reportsRouter.get('/rankings', requireUser, async (req, res) => {
   }));
 });
 
-/* A sign-in failure of an existing account carries a count once it repeats: "Username: boss (3 attempts)" (src/auth/failures.js).
-   The core's owner-hiding filter (auditHidden) reads the whole rest of the line as the name, so it would let such a row
-   through to an admin and reveal that an owner exists. The same rule, applied once more here to what is left: a sign-in
-   failure whose name, without the count, is an owner's is hidden from everybody who is not an owner. */
-const COUNT = /\s*\(\d+ attempts?\)\s*$/i;
-export function hideOwnerFailures(G, rows) {
-  const me = G.me();
-  if (me && G.isOwner(me)) return rows;
-  const owners = new Set(G.values('users').filter((u) => G.isOwner(u)).map((u) => u.username.toLowerCase()));
-  if (!owners.size) return rows;
-  return rows.filter((r) => r.action !== 'LOGIN_FAILED'
-    || !owners.has(String(r.detail || '').replace(/^Username:\s*/i, '').replace(COUNT, '').trim().toLowerCase()));
-}
-
-/* GET /api/audit?q=login&page=2: newest first, 50 per page */
+/* GET /api/audit?q=login&page=2: newest first, 50 per page. Read from SQL, with the owner-hiding rules in the query
+   itself (src/auditlog.js), so the totals and page numbers only count the rows the viewer may see. */
 reportsRouter.get('/audit', requireStaff, async (req, res) => {
-  const q = String(req.query.q || '').trim().toLowerCase();
-  res.json(await call(req, (G) => {
-    let rows = hideOwnerFailures(G, G.listAudit()).sort((a, b) => b.created_at.localeCompare(a.created_at) || (b.id < a.id ? -1 : 1));
-    if (q) rows = rows.filter((r) => (r.action + ' ' + r.detail + ' ' + r.by).toLowerCase().includes(q));
-    return G.paginate(rows, req.query.page, 50);
-  }));
+  res.json(await listAudit({ q: req.query.q, page: req.query.page, viewerIsOwner: req.user.role === 'owner' }));
 });
